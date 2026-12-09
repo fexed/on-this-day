@@ -9,6 +9,12 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,21 +35,36 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import java.text.DateFormat as JavaDateFormat
+import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -129,13 +150,51 @@ fun MainScreen(
     onDebugNotification: () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var eventCount by remember { mutableStateOf<DailyEventCount>(DailyEventCount.Loading) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val dates = flow {
+                while (true) {
+                    val now = ZonedDateTime.now()
+                    emit(now.toLocalDate())
+                    val nextDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                    delay(Duration.between(now, nextDay).toMillis().coerceIn(1, 30_000))
+                }
+            }
+            dailyEventCounts(dates, { date ->
+                WikiApi.fetchEvents(date.monthValue, date.dayOfMonth)
+            }).collect { eventCount = it }
+        }
+    }
     LazyColumn(Modifier.statusBarsPadding()) {
         item {
-            Text(
-                "On This Day",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(16.dp)
-            )
+            val countLabel = when (val count = eventCount) {
+                DailyEventCount.Loading -> stringResource(R.string.event_count_loading)
+                DailyEventCount.Unavailable -> stringResource(R.string.event_count_unavailable)
+                is DailyEventCount.Available ->
+                    pluralStringResource(R.plurals.event_count, count.count, count.count)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("On This Day", style = MaterialTheme.typography.headlineMedium)
+                if (eventCount == DailyEventCount.Loading) {
+                    ShimmeringCountLabel(countLabel, Modifier.weight(1f))
+                } else {
+                    Text(
+                        countLabel,
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
         }
         item {
             NotificationSettings(
@@ -180,6 +239,34 @@ fun MainScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ShimmeringCountLabel(label: String, modifier: Modifier = Modifier) {
+    var width by remember { mutableStateOf(1f) }
+    val transition = rememberInfiniteTransition(label = "count shimmer")
+    val position by transition.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "count shimmer position"
+    )
+    val baseColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val highlightColor = MaterialTheme.colorScheme.onSurface
+    val brush = Brush.linearGradient(
+        colors = listOf(baseColor, highlightColor, baseColor),
+        start = Offset(width * position, 0f),
+        end = Offset(width * (position + 0.5f), 0f)
+    )
+    Text(
+        label,
+        modifier = modifier.onSizeChanged { width = it.width.coerceAtLeast(1).toFloat() },
+        textAlign = TextAlign.End,
+        style = MaterialTheme.typography.bodyMedium.copy(brush = brush)
+    )
 }
 
 @Composable
