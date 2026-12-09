@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.text.format.DateFormat
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,6 +61,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -76,6 +80,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import java.text.DateFormat as JavaDateFormat
 import java.time.Duration
 import java.time.LocalDate
@@ -84,10 +90,13 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
+import java.io.IOException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
 
 class MainActivity : ComponentActivity() {
     private val permissionRequest =
@@ -362,7 +371,13 @@ fun MainScreen(
                 }
             } else {
                 items(items, key = { it.sentAt }) { item ->
-                    EventRow(item.year, item.text, item.sentAt) { uriHandler.openUri(item.url) }
+                    EventRow(
+                        item.year, item.text, item.sentAt,
+                        imageCandidates = item.articleUrls.ifEmpty { listOf(item.url) },
+                        savedImage = item.image,
+                        historyItem = item,
+                        dailyEvents = events
+                    ) { uriHandler.openUri(item.url) }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant
@@ -419,7 +434,10 @@ private fun EventsDialog(
                     } else {
                         LazyColumn(Modifier.heightIn(max = 400.dp)) {
                             items(events.events) { event ->
-                                EventRow(event.year, event.text) {
+                                EventRow(
+                                    event.year, event.text,
+                                    imageCandidates = EventPicker.imageCandidates(event)
+                                ) {
                                     onOpenEvent(events.date, event)
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -441,29 +459,107 @@ private fun EventRow(
     text: String,
     sentAt: Long? = null,
     title: String = "Today in $year",
+    imageCandidates: List<String> = emptyList(),
+    savedImage: EventImage? = null,
+    historyItem: HistoryItem? = null,
+    dailyEvents: DailyEvents? = null,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var image by remember(imageCandidates, savedImage) { mutableStateOf<EventImage?>(null) }
+    var imageBytes by remember(imageCandidates, savedImage) { mutableStateOf<ByteArray?>(null) }
+    var loaded by remember(imageCandidates, savedImage) { mutableStateOf(false) }
+    var failed by remember(imageCandidates, savedImage) { mutableStateOf(false) }
+    var showImage by remember(imageCandidates, savedImage) { mutableStateOf(false) }
+    LaunchedEffect(imageCandidates, savedImage, historyItem, dailyEvents) {
+        try {
+            val verifiedSaved = savedImage?.takeIf(ImageMetadata::valid)
+            val candidates = if (historyItem != null && dailyEvents != null && verifiedSaved == null) {
+                try {
+                    HistoryImages.backfill.candidates(historyItem, dailyEvents)
+                } catch (e: IOException) {
+                    Log.w("EventRow", "History image lookup failed", e)
+                    imageCandidates
+                } catch (e: SerializationException) {
+                    Log.w("EventRow", "Invalid history image feed", e)
+                    imageCandidates
+                }
+            } else imageCandidates
+            val resolved = verifiedSaved ?: EventImages.resolve(candidates)
+            if (resolved != null) {
+                val data = EventImages.load(resolved)
+                if (data != null) {
+                    image = resolved
+                    imageBytes = data
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w("EventRow", "Image processing failed", e)
+        }
+    }
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text(
-            title,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(text, style = MaterialTheme.typography.bodyMedium)
-        if (sentAt != null) {
-            Text(
-                JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
-                    .format(Date(sentAt)),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall
-            )
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    title,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+                if (sentAt != null) {
+                    Text(
+                        JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
+                            .format(Date(sentAt)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+            val data = imageBytes
+            if (data != null && !failed) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(data).size(192).build(),
+                    contentDescription = stringResource(R.string.event_image_description),
+                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.open_image)
+                        ) { if (loaded) showImage = true },
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true },
+                    onError = {
+                        Log.w("EventRow", "Image decode failed", it.result.throwable)
+                        failed = true
+                    }
+                )
+            }
+        }
+        val credit = image
+        if (loaded && !failed && credit != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { uriHandler.openUri(credit.fileUrl) }, modifier = Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.image_creator, ImageMetadata.title(credit).orEmpty(), credit.creator),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                TextButton(onClick = { uriHandler.openUri(credit.licenseUrl) }) {
+                    Text(credit.license, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            val data = imageBytes
+            if (showImage && credit != null && data != null) {
+                ImagePreview(credit, data) { showImage = false }
+            }
         }
     }
 }
@@ -569,7 +665,8 @@ private fun TomorrowPreviewSection(
                             EventRow(
                                 year = preview.event.year,
                                 text = preview.event.text,
-                                title = stringResource(R.string.tomorrow_in, preview.event.year)
+                                title = stringResource(R.string.tomorrow_in, preview.event.year),
+                                imageCandidates = EventPicker.imageCandidates(preview.event)
                             ) {
                                 onOpenEvent(preview.date, preview.event)
                             }

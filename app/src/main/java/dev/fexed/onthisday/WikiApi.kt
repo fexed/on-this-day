@@ -7,8 +7,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 object WikiApi {
-    private const val USER_AGENT = "OnThisDayAndroid/0.1 (https://github.com/fexed/on-this-day)"
+    const val USER_AGENT = "OnThisDayAndroid/0.1 (https://github.com/fexed/on-this-day)"
     private val json = Json { ignoreUnknownKeys = true }
+
+    internal fun decodeEvents(body: String): List<WikiEvent> = json.decodeFromString<FeedResponse>(body).events
 
     suspend fun fetchEvents(month: Int, day: Int): List<WikiEvent> = withContext(Dispatchers.IO) {
         val url = URL(
@@ -25,7 +27,7 @@ object WikiApi {
             conn.readTimeout = 15_000
             check(conn.responseCode == 200) { "Wikipedia API returned ${conn.responseCode}" }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            json.decodeFromString<FeedResponse>(body).events
+            decodeEvents(body)
         } finally {
             conn.disconnect()
         }

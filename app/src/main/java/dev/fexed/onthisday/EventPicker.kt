@@ -6,6 +6,11 @@ import java.util.Locale
 import kotlin.random.Random
 
 object EventPicker {
+    fun imageCandidates(event: WikiEvent): List<String> = event.pages.mapNotNull {
+        if (it.thumbnail?.source != null) it.contentUrls?.desktop?.page?.takeIf(String::isNotBlank)
+        else null
+    }.distinct()
+
     fun eventId(date: LocalDate, event: WikiEvent): String =
         "${date.monthValue}-${date.dayOfMonth}-${event.year}-${event.text.hashCode()}"
 
@@ -35,7 +40,8 @@ object EventPicker {
             year = event.year,
             text = event.text,
             url = urlFor(date, event),
-            sentAt = now
+            sentAt = now,
+            articleUrls = imageCandidates(event)
         )
     }
 }

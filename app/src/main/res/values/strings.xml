@@ -19,6 +19,13 @@
     <string name="reveal">Reveal</string>
     <string name="hide">Hide</string>
     <string name="retry">Retry</string>
+    <string name="image_credit">Image: %1$s · %2$s · %3$s (resized for display)</string>
+    <string name="image_creator">Image: %1$s · %2$s (resized for display)</string>
+    <string name="image_credits">Image credits</string>
+    <string name="event_image_description">Image from a related Wikipedia article</string>
+    <string name="open_image">Open image preview</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
     <plurals name="event_count">
         <item quantity="one">%d entry</item>
         <item quantity="other">%d entries</item>
