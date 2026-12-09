@@ -16,38 +16,49 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class DailyEventCountTest {
+class DailyEventsTest {
     private val date = LocalDate.of(2026, 12, 9)
 
-    @Test fun countsAllApiEvents() = runBlocking {
-        val events = listOf(WikiEvent("First", 1900), WikiEvent("Second", 1800))
-        val result = dailyEventCounts(flowOf(date), { events }, { date }).toList()
-        assertEquals(listOf(DailyEventCount.Loading, DailyEventCount.Available(2)), result)
+    @Test fun ordersAllApiEventsByDescendingYear() = runBlocking {
+        val events = listOf(
+            WikiEvent("First", 1900),
+            WikiEvent("Older", -44),
+            WikiEvent("Newest", 2000),
+            WikiEvent("Same year", 1900)
+        )
+        val result = dailyEvents(flowOf(date), { events }, { date }).toList()
+        assertEquals(
+            listOf(
+                DailyEvents.Loading,
+                DailyEvents.Available(date, listOf(events[2], events[0], events[3], events[1]))
+            ),
+            result
+        )
     }
 
     @Test fun emptyResponseIsZero() = runBlocking {
-        val result = dailyEventCounts(flowOf(date), { emptyList() }, { date }).toList()
-        assertEquals(listOf(DailyEventCount.Loading, DailyEventCount.Available(0)), result)
+        val result = dailyEvents(flowOf(date), { emptyList() }, { date }).toList()
+        assertEquals(listOf(DailyEvents.Loading, DailyEvents.Available(date, emptyList())), result)
     }
 
     @Test fun failureIsUnavailable() = runBlocking {
-        val result = dailyEventCounts(flowOf(date), { throw IOException() }, { date }).toList()
-        assertEquals(listOf(DailyEventCount.Loading, DailyEventCount.Unavailable), result)
+        val result = dailyEvents(flowOf(date), { throw IOException() }, { date }).toList()
+        assertEquals(listOf(DailyEvents.Loading, DailyEvents.Unavailable), result)
     }
 
     @Test fun cancellationIsNotReportedAsFailure() = runBlocking {
         val result =
-            dailyEventCounts(flowOf(date), { throw CancellationException() }, { date }).toList()
-        assertEquals(listOf(DailyEventCount.Loading), result)
+            dailyEvents(flowOf(date), { throw CancellationException() }, { date }).toList()
+        assertEquals(listOf(DailyEvents.Loading), result)
     }
 
     @Test fun oldDateResponseIsNotPublished() = runBlocking {
-        val result = dailyEventCounts(
+        val result = dailyEvents(
             flowOf(date),
             { listOf(WikiEvent("Old", 1900)) },
             { date.plusDays(1) }
         ).toList()
-        assertEquals(listOf(DailyEventCount.Loading), result)
+        assertEquals(listOf(DailyEvents.Loading), result)
     }
 
     @Test fun dayChangeCancelsOldFetchAndLoadsNewDate() = runBlocking {
@@ -57,7 +68,7 @@ class DailyEventCountTest {
             val cancelled = CompletableDeferred<Unit>()
             var currentDate = date
             val results = async {
-                dailyEventCounts(dates, { requestedDate ->
+                dailyEvents(dates, { requestedDate ->
                     if (requestedDate == date) {
                         try {
                             firstFetchStarted.complete(Unit)
@@ -78,9 +89,9 @@ class DailyEventCountTest {
             dates.emit(currentDate)
             assertEquals(
                 listOf(
-                    DailyEventCount.Loading,
-                    DailyEventCount.Loading,
-                    DailyEventCount.Available(1)
+                    DailyEvents.Loading,
+                    DailyEvents.Loading,
+                    DailyEvents.Available(currentDate, listOf(WikiEvent("New", 2000)))
                 ),
                 results.await()
             )

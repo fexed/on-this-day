@@ -7,25 +7,25 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.transformLatest
 
-sealed interface DailyEventCount {
-    data object Loading : DailyEventCount
-    data class Available(val count: Int) : DailyEventCount
-    data object Unavailable : DailyEventCount
+sealed interface DailyEvents {
+    data object Loading : DailyEvents
+    data class Available(val date: LocalDate, val events: List<WikiEvent>) : DailyEvents
+    data object Unavailable : DailyEvents
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-fun dailyEventCounts(
+fun dailyEvents(
     dates: Flow<LocalDate>,
     fetchEvents: suspend (LocalDate) -> List<WikiEvent>,
     currentDate: () -> LocalDate = LocalDate::now
-): Flow<DailyEventCount> = dates.distinctUntilChanged().transformLatest { date ->
-    emit(DailyEventCount.Loading)
+): Flow<DailyEvents> = dates.distinctUntilChanged().transformLatest { date ->
+    emit(DailyEvents.Loading)
     val result = try {
-        DailyEventCount.Available(fetchEvents(date).size)
+        DailyEvents.Available(date, fetchEvents(date).sortedByDescending { it.year })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        DailyEventCount.Unavailable
+        DailyEvents.Unavailable
     }
     if (date == currentDate()) emit(result)
 }

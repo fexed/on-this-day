@@ -17,15 +17,21 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -151,7 +157,8 @@ fun MainScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var eventCount by remember { mutableStateOf<DailyEventCount>(DailyEventCount.Loading) }
+    var events by remember { mutableStateOf<DailyEvents>(DailyEvents.Loading) }
+    var showEvents by remember { mutableStateOf(false) }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val dates = flow {
@@ -162,81 +169,156 @@ fun MainScreen(
                     delay(Duration.between(now, nextDay).toMillis().coerceIn(1, 30_000))
                 }
             }
-            dailyEventCounts(dates, { date ->
+            dailyEvents(dates, { date ->
                 WikiApi.fetchEvents(date.monthValue, date.dayOfMonth)
-            }).collect { eventCount = it }
+            }).collect { events = it }
         }
     }
-    LazyColumn(Modifier.statusBarsPadding()) {
-        item {
-            val countLabel = when (val count = eventCount) {
-                DailyEventCount.Loading -> stringResource(R.string.event_count_loading)
-                DailyEventCount.Unavailable -> stringResource(R.string.event_count_unavailable)
-                is DailyEventCount.Available ->
-                    pluralStringResource(R.plurals.event_count, count.count, count.count)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("On This Day", style = MaterialTheme.typography.headlineMedium)
-                if (eventCount == DailyEventCount.Loading) {
-                    ShimmeringCountLabel(countLabel, Modifier.weight(1f))
-                } else {
-                    Text(
-                        countLabel,
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-        }
-        item {
-            NotificationSettings(
-                times = notificationTimes,
-                onAddTime = onAddTime,
-                onChangeTime = onChangeTime,
-                onRemoveTime = onRemoveTime,
-                onDebugNotification = onDebugNotification
-            )
-        }
-        if (items.isEmpty()) {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 88.dp)
+        ) {
             item {
-                Text(
-                    "No notifications yet.\nThey will appear here once sent.",
-                    style = MaterialTheme.typography.bodyLarge,
+                val countLabel = when (val state = events) {
+                    DailyEvents.Loading -> stringResource(R.string.event_count_loading)
+                    DailyEvents.Unavailable -> stringResource(R.string.event_count_unavailable)
+                    is DailyEvents.Available ->
+                        pluralStringResource(
+                            R.plurals.event_count,
+                            state.events.size,
+                            state.events.size
+                        )
+                }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(32.dp)
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("On This Day", style = MaterialTheme.typography.headlineMedium)
+                    if (events == DailyEvents.Loading) {
+                        ShimmeringCountLabel(countLabel, Modifier.weight(1f))
+                    } else {
+                        Text(
+                            countLabel,
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+            item {
+                NotificationSettings(
+                    times = notificationTimes,
+                    onAddTime = onAddTime,
+                    onChangeTime = onChangeTime,
+                    onRemoveTime = onRemoveTime,
+                    onDebugNotification = onDebugNotification
                 )
             }
-        } else {
-            items(items, key = { it.sentAt }) { item ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { uriHandler.openUri(item.url) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text("Today in ${item.year}", style = MaterialTheme.typography.titleMedium)
-                    Text(item.text, style = MaterialTheme.typography.bodyMedium)
+            if (items.isEmpty()) {
+                item {
                     Text(
-                        JavaDateFormat.getDateTimeInstance(
-                            JavaDateFormat.MEDIUM,
-                            JavaDateFormat.SHORT
-                        )
-                            .format(Date(item.sentAt)),
-                        style = MaterialTheme.typography.labelSmall
+                        "No notifications yet.\nThey will appear here once sent.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp)
                     )
                 }
-                HorizontalDivider()
+            } else {
+                items(items, key = { it.sentAt }) { item ->
+                    EventRow(item.year, item.text, item.sentAt) { uriHandler.openUri(item.url) }
+                    HorizontalDivider()
+                }
             }
+        }
+        FloatingActionButton(
+            onClick = { showEvents = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(16.dp)
+        ) {
+            Text(
+                stringResource(R.string.all_events),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+    }
+    if (showEvents) {
+        EventsDialog(
+            events = events,
+            onDismiss = { showEvents = false },
+            onOpenEvent = { date, event ->
+                showEvents = false
+                uriHandler.openUri(EventPicker.urlFor(date, event))
+            }
+        )
+    }
+}
+
+@Composable
+private fun EventsDialog(
+    events: DailyEvents,
+    onDismiss: () -> Unit,
+    onOpenEvent: (LocalDate, WikiEvent) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.all_events)) },
+        text = {
+            when (events) {
+                DailyEvents.Loading -> Text(stringResource(R.string.event_count_loading))
+                DailyEvents.Unavailable -> Text(stringResource(R.string.event_count_unavailable))
+                is DailyEvents.Available -> {
+                    if (events.events.isEmpty()) {
+                        Text(stringResource(R.string.no_events))
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                            items(events.events) { event ->
+                                EventRow(event.year, event.text) {
+                                    onOpenEvent(events.date, event)
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        }
+    )
+}
+
+@Composable
+private fun EventRow(
+    year: Int,
+    text: String,
+    sentAt: Long? = null,
+    onClick: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("Today in $year", style = MaterialTheme.typography.titleMedium)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+        if (sentAt != null) {
+            Text(
+                JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
+                    .format(Date(sentAt)),
+                style = MaterialTheme.typography.labelSmall
+            )
         }
     }
 }

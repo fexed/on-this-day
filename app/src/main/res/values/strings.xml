@@ -3,6 +3,9 @@
     <string name="channel_name">Today in history</string>
     <string name="event_count_loading">Loading entries…</string>
     <string name="event_count_unavailable">Entries unavailable</string>
+    <string name="all_events">All events</string>
+    <string name="no_events">No events available for today.</string>
+    <string name="close">Close</string>
     <plurals name="event_count">
         <item quantity="one">%d entry</item>
         <item quantity="other">%d entries</item>
