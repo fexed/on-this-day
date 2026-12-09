@@ -16,7 +16,10 @@
     <string name="tomorrow_preview_missing">The selected event is no longer available.</string>
     <string name="tomorrow_preview_available_after">Available after %1$s</string>
     <string name="tomorrow_preview_needs_notification">Add a notification time to unlock the preview.</string>
+    <string name="today_in">Today in %1$d</string>
+    <string name="yesterday_in">Yesterday in %1$d</string>
     <string name="tomorrow_in">Tomorrow in %1$d</string>
+    <string name="date_in">%1$s in %2$d</string>
     <string name="reveal">Reveal</string>
     <string name="hide">Hide</string>
     <string name="retry">Retry</string>

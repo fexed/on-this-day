@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -397,6 +398,8 @@ fun MainScreen(
                 items(items, key = { it.sentAt }) { item ->
                     EventRow(
                         item.year, item.text, item.sentAt,
+                        date = historyEventDate(item, clock.zone),
+                        today = today,
                         imageCandidates = item.articleUrls.ifEmpty { listOf(item.url) },
                         savedImage = item.image,
                         historyItem = item,
@@ -428,6 +431,7 @@ fun MainScreen(
     if (showEvents) {
         EventsDialog(
             events = events,
+            today = today,
             onDismiss = { showEvents = false },
             onOpenEvent = { date, event ->
                 showEvents = false
@@ -440,6 +444,7 @@ fun MainScreen(
 @Composable
 private fun EventsDialog(
     events: DailyEvents,
+    today: LocalDate,
     onDismiss: () -> Unit,
     onOpenEvent: (LocalDate, WikiEvent) -> Unit
 ) {
@@ -460,6 +465,8 @@ private fun EventsDialog(
                             items(events.events) { event ->
                                 EventRow(
                                     event.year, event.text,
+                                    date = events.date,
+                                    today = today,
                                     imageCandidates = EventPicker.imageCandidates(event)
                                 ) {
                                     onOpenEvent(events.date, event)
@@ -482,7 +489,8 @@ private fun EventRow(
     year: Int,
     text: String,
     sentAt: Long? = null,
-    title: String = "Today in $year",
+    date: LocalDate,
+    today: LocalDate,
     imageCandidates: List<String> = emptyList(),
     savedImage: EventImage? = null,
     historyItem: HistoryItem? = null,
@@ -491,6 +499,17 @@ private fun EventRow(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val locale = LocalConfiguration.current.locales[0]
+    val title = when (relativeEventDate(date, today)) {
+        RelativeEventDate.TODAY -> stringResource(R.string.today_in, year)
+        RelativeEventDate.YESTERDAY -> stringResource(R.string.yesterday_in, year)
+        RelativeEventDate.TOMORROW -> stringResource(R.string.tomorrow_in, year)
+        RelativeEventDate.OTHER -> {
+            val pattern = DateFormat.getBestDateTimePattern(locale, "MMMd")
+            val formattedDate = date.format(DateTimeFormatter.ofPattern(pattern, locale))
+            stringResource(R.string.date_in, formattedDate, year)
+        }
+    }
     var image by remember(imageCandidates, savedImage) { mutableStateOf<EventImage?>(null) }
     var imageBytes by remember(imageCandidates, savedImage) { mutableStateOf<ByteArray?>(null) }
     var loaded by remember(imageCandidates, savedImage) { mutableStateOf(false) }
@@ -689,7 +708,8 @@ private fun TomorrowPreviewSection(
                             EventRow(
                                 year = preview.event.year,
                                 text = preview.event.text,
-                                title = stringResource(R.string.tomorrow_in, preview.event.year),
+                                date = preview.date,
+                                today = currentTime.toLocalDate(),
                                 imageCandidates = EventPicker.imageCandidates(preview.event)
                             ) {
                                 onOpenEvent(preview.date, preview.event)
