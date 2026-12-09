@@ -327,12 +327,21 @@ fun MainScreen(
                             )
                         }
                     }
-                    if (events == DailyEvents.Loading) {
-                        ShimmeringCountLabel(countLabel, Modifier.weight(0.85f))
-                    } else {
+                    Column(Modifier.weight(0.85f)) {
+                        if (events == DailyEvents.Loading) {
+                            ShimmeringCountLabel(countLabel, Modifier.fillMaxWidth())
+                        } else {
+                            Text(
+                                countLabel,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                         Text(
-                            countLabel,
-                            modifier = Modifier.weight(0.85f),
+                            stringResource(R.string.made_by_fexed),
+                            modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium
