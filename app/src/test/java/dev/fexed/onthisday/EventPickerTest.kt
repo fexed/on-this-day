@@ -3,6 +3,7 @@ package dev.fexed.onthisday
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,7 +45,17 @@ class EventPickerTest {
 
     @Test fun schedulerDelayRollsToNextDay() {
         val now = LocalDateTime.of(2026, 12, 9, 10, 0)
-        assertEquals(Duration.ofHours(4), Scheduler.delayUntil(14, now))
-        assertEquals(Duration.ofHours(23), Scheduler.delayUntil(9, now))
+        assertEquals(Duration.ofHours(4), Scheduler.delayUntil(LocalTime.of(14, 0), now))
+        assertEquals(Duration.ofHours(23), Scheduler.delayUntil(LocalTime.of(9, 0), now))
+    }
+
+    @Test fun schedulerDelayIncludesConfiguredMinutes() {
+        val now = LocalDateTime.of(2026, 12, 9, 14, 29)
+        assertEquals(Duration.ofMinutes(1), Scheduler.delayUntil(LocalTime.of(14, 30), now))
+    }
+
+    @Test fun schedulerDelayAtScheduledTimeRollsToNextDay() {
+        val now = LocalDateTime.of(2026, 12, 9, 14, 30)
+        assertEquals(Duration.ofHours(24), Scheduler.delayUntil(LocalTime.of(14, 30), now))
     }
 }

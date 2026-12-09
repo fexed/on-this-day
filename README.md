@@ -1,8 +1,9 @@
 # On This Day
 
-Android app that, three times a day (09:00, 14:00, 19:00), posts a notification
-titled **"Today in {year}"** with a short description of a historical event that
-happened on today's date.
+Android app that posts notifications at configurable times (default: 09:00,
+14:00, 19:00), titled **"Today in {year}"** with a short description of a
+historical event that happened on today's date. Add or remove times in the app
+to configure how many notifications are sent each day.
 
 - **Data:** Wikimedia feed `https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/{MM}/{DD}` (fetched live, no API cache).
 - **Tap target:** the event's Wikipedia article, or the date page (e.g. `December_9`) if the event has no linked article.
