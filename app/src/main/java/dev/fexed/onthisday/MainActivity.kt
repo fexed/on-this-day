@@ -59,14 +59,14 @@ fun MainScreen(items: List<HistoryItem>) {
         Text(
             "On This Day",
             style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(16.dp)
         )
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "No notifications yet.\nThey will appear here once sent.",
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(32.dp),
+                    modifier = Modifier.padding(32.dp)
                 )
             }
         } else {
@@ -77,14 +77,14 @@ fun MainScreen(items: List<HistoryItem>) {
                             .fillMaxWidth()
                             .clickable { uriHandler.openUri(item.url) }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text("Today in ${item.year}", style = MaterialTheme.typography.titleMedium)
                         Text(item.text, style = MaterialTheme.typography.bodyMedium)
                         Text(
                             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                                 .format(Date(item.sentAt)),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
                     HorizontalDivider()

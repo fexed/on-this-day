@@ -7,16 +7,10 @@ import kotlinx.serialization.Serializable
 data class FeedResponse(val events: List<WikiEvent> = emptyList())
 
 @Serializable
-data class WikiEvent(
-    val text: String,
-    val year: Int,
-    val pages: List<WikiPage> = emptyList(),
-)
+data class WikiEvent(val text: String, val year: Int, val pages: List<WikiPage> = emptyList())
 
 @Serializable
-data class WikiPage(
-    @SerialName("content_urls") val contentUrls: ContentUrls? = null,
-)
+data class WikiPage(@SerialName("content_urls") val contentUrls: ContentUrls? = null)
 
 @Serializable
 data class ContentUrls(val desktop: PageUrl? = null)
@@ -31,5 +25,5 @@ data class HistoryItem(
     val year: Int,
     val text: String,
     val url: String,
-    val sentAt: Long,
+    val sentAt: Long
 )

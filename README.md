@@ -15,4 +15,3 @@ No Gradle wrapper is committed; use Gradle 8.9 with JDK 17 and the Android SDK (
 
     gradle testDebugUnitTest assembleDebug
 
-CI (`.github/workflows/build.yml`) does this and uploads the debug APK.

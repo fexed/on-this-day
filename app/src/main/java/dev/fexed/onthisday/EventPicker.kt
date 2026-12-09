@@ -10,9 +10,10 @@ object EventPicker {
         "${date.monthValue}-${date.dayOfMonth}-${event.year}-${event.text.hashCode()}"
 
     /** Event article if available, otherwise the Wikipedia page of the date (e.g. December_9). */
-    fun urlFor(date: LocalDate, event: WikiEvent): String =
-        event.pages.firstNotNullOfOrNull { it.contentUrls?.desktop?.page?.takeIf(String::isNotBlank) }
-            ?: datePageUrl(date)
+    fun urlFor(date: LocalDate, event: WikiEvent): String = event.pages.firstNotNullOfOrNull {
+        it.contentUrls?.desktop?.page?.takeIf(String::isNotBlank)
+    }
+        ?: datePageUrl(date)
 
     fun datePageUrl(date: LocalDate): String {
         val month = date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
@@ -25,7 +26,7 @@ object EventPicker {
         events: List<WikiEvent>,
         sentIds: Set<String>,
         now: Long,
-        random: Random = Random.Default,
+        random: Random = Random.Default
     ): HistoryItem? {
         val candidates = events.filter { eventId(date, it) !in sentIds }.ifEmpty { events }
         val event = candidates.randomOrNull(random) ?: return null
@@ -34,7 +35,7 @@ object EventPicker {
             year = event.year,
             text = event.text,
             url = urlFor(date, event),
-            sentAt = now,
+            sentAt = now
         )
     }
 }

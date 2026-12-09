@@ -1,10 +1,10 @@
 package dev.fexed.onthisday
 
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import java.net.HttpURLConnection
-import java.net.URL
 
 object WikiApi {
     private const val USER_AGENT = "OnThisDayAndroid/0.1 (https://github.com/fexed/on-this-day)"
@@ -12,7 +12,10 @@ object WikiApi {
 
     suspend fun fetchEvents(month: Int, day: Int): List<WikiEvent> = withContext(Dispatchers.IO) {
         val url = URL(
-            "https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/%02d/%02d".format(month, day)
+            "https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/%02d/%02d".format(
+                month,
+                day
+            )
         )
         val conn = url.openConnection() as HttpURLConnection
         try {

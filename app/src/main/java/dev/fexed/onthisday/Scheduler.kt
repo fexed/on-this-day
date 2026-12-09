@@ -15,14 +15,20 @@ object Scheduler {
 
     /** Enqueues one 24h periodic job per target hour; KEEP makes this safe to call on every launch. */
     fun schedule(context: Context) {
-        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val constraints = Constraints.Builder().setRequiredNetworkType(
+            NetworkType.CONNECTED
+        ).build()
         HOURS.forEach { hour ->
             val request = PeriodicWorkRequestBuilder<OnThisDayWorker>(24, TimeUnit.HOURS)
                 .setInitialDelay(delayUntil(hour, LocalDateTime.now()))
                 .setConstraints(constraints)
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork("on_this_day_$hour", ExistingPeriodicWorkPolicy.KEEP, request)
+                .enqueueUniquePeriodicWork(
+                    "on_this_day_$hour",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
         }
     }
 

@@ -29,7 +29,8 @@ class HistoryStore(private val context: Context) {
     }
 
     private fun decode(raw: String?): List<HistoryItem> =
-        raw?.let { runCatching { Json.decodeFromString(serializer, it) }.getOrNull() } ?: emptyList()
+        raw?.let { runCatching { Json.decodeFromString(serializer, it) }.getOrNull() }
+            ?: emptyList()
 
     companion object {
         const val MAX_ITEMS = 200

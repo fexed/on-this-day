@@ -1,17 +1,18 @@
 package dev.fexed.onthisday
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
 
 class EventPickerTest {
     private val date = LocalDate.of(2026, 12, 9)
     private val withPage = WikiEvent(
-        "A", 1900,
+        "A",
+        1900,
         listOf(WikiPage(ContentUrls(PageUrl("https://en.wikipedia.org/wiki/A"))))
     )
     private val noPage = WikiEvent("B", 1800)

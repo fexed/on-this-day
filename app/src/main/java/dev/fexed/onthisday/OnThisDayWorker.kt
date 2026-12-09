@@ -5,7 +5,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import java.time.LocalDate
 
-class OnThisDayWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class OnThisDayWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val today = LocalDate.now()
         val store = HistoryStore(applicationContext)
