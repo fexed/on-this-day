@@ -8,6 +8,17 @@
     <string name="close">Close</string>
     <string name="settings_expanded">Expanded</string>
     <string name="settings_collapsed">Collapsed</string>
+    <string name="tomorrow_preview_title">A glimpse of tomorrow</string>
+    <string name="tomorrow_preview_loading">Loading tomorrow’s preview…</string>
+    <string name="tomorrow_preview_empty">No events available for tomorrow.</string>
+    <string name="tomorrow_preview_unavailable">Tomorrow’s preview is unavailable.</string>
+    <string name="tomorrow_preview_missing">The selected event is no longer available.</string>
+    <string name="tomorrow_preview_available_after">Available after %1$s</string>
+    <string name="tomorrow_preview_needs_notification">Add a notification time to unlock the preview.</string>
+    <string name="tomorrow_in">Tomorrow in %1$d</string>
+    <string name="reveal">Reveal</string>
+    <string name="hide">Hide</string>
+    <string name="retry">Retry</string>
     <plurals name="event_count">
         <item quantity="one">%d entry</item>
         <item quantity="other">%d entries</item>

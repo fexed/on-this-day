@@ -2,6 +2,10 @@ package dev.fexed.onthisday
 
 import android.Manifest
 import android.app.TimePickerDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.text.format.DateFormat
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +70,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -112,38 +118,45 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = colorScheme) {
                 Surface(Modifier.fillMaxSize()) {
                     val items by store.items.collectAsState(initial = emptyList())
-                    val times by settingsStore.times.collectAsState(
-                        initial = Scheduler.DEFAULT_TIMES
-                    )
-                    MainScreen(
-                        items = items,
-                        notificationTimes = times,
-                        onAddTime = { selectedTime ->
-                            if (selectedTime in times) {
-                                showDuplicateTimeMessage()
-                            } else {
-                                saveTimes(times + selectedTime)
-                            }
-                        },
-                        onChangeTime = { oldTime, selectedTime ->
-                            if (selectedTime in times && selectedTime != oldTime) {
-                                showDuplicateTimeMessage()
-                            } else {
-                                saveTimes(times.map { if (it == oldTime) selectedTime else it })
-                            }
-                        },
-                        onRemoveTime = { time ->
-                            saveTimes(times - time)
-                        },
-                        onDebugNotification = {
-                            Scheduler.scheduleDebugNotification(applicationContext)
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Test notification scheduled for about one minute from now.",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                    val times by settingsStore.times.collectAsState(initial = null)
+                    val loadedTimes = times
+                    if (loadedTimes == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
                         }
-                    )
+                    } else {
+                        MainScreen(
+                            items = items,
+                            notificationTimes = loadedTimes,
+                            onAddTime = { selectedTime ->
+                                if (selectedTime in loadedTimes) {
+                                    showDuplicateTimeMessage()
+                                } else {
+                                    saveTimes(loadedTimes + selectedTime)
+                                }
+                            },
+                            onChangeTime = { oldTime, selectedTime ->
+                                if (selectedTime in loadedTimes && selectedTime != oldTime) {
+                                    showDuplicateTimeMessage()
+                                } else {
+                                    saveTimes(
+                                        loadedTimes.map { if (it == oldTime) selectedTime else it }
+                                    )
+                                }
+                            },
+                            onRemoveTime = { time ->
+                                saveTimes(loadedTimes - time)
+                            },
+                            onDebugNotification = {
+                                Scheduler.scheduleDebugNotification(applicationContext)
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Test notification scheduled for about one minute from now.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -177,8 +190,17 @@ fun MainScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val previewStore = remember(context) { PreviewSelectionStore(context.applicationContext) }
     var events by remember { mutableStateOf<DailyEvents>(DailyEvents.Loading) }
     var showEvents by remember { mutableStateOf(false) }
+    val lastNotificationTime = notificationTimes.maxOrNull()
+    var clock by remember { mutableStateOf(ZonedDateTime.now()) }
+    val today = clock.toLocalDate()
+    val previewAvailable = isPreviewAvailable(clock.toLocalDateTime(), lastNotificationTime)
+    var showPreview by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<TomorrowPreview>(TomorrowPreview.Loading) }
+    var previewRetry by remember { mutableStateOf(0) }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val dates = flow {
@@ -192,6 +214,54 @@ fun MainScreen(
             dailyEvents(dates, { date ->
                 WikiApi.fetchEvents(date.monthValue, date.dayOfMonth)
             }).collect { events = it }
+        }
+    }
+    LaunchedEffect(lifecycleOwner, lastNotificationTime) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    clock = ZonedDateTime.now()
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            try {
+                while (true) {
+                    clock = ZonedDateTime.now()
+                    delay(previewClockDelay(clock, lastNotificationTime))
+                }
+            } finally {
+                context.unregisterReceiver(receiver)
+            }
+        }
+    }
+    LaunchedEffect(previewAvailable, today) {
+        if (!previewAvailable) {
+            showPreview = false
+            preview = TomorrowPreview.Loading
+        }
+    }
+    LaunchedEffect(showPreview, today, previewRetry, lifecycleOwner, lastNotificationTime, previewAvailable) {
+        if (showPreview && previewAvailable) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                preview = TomorrowPreview.Loading
+                preview = loadTomorrowPreview(
+                    today = today,
+                    lastNotificationTime = lastNotificationTime,
+                    fetchEvents = { date -> WikiApi.fetchEvents(date.monthValue, date.dayOfMonth) },
+                    selectEvent = { date, entries ->
+                        previewStore.select(date, entries, lastNotificationTime)
+                    }
+                )
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -243,6 +313,32 @@ fun MainScreen(
                     onChangeTime = onChangeTime,
                     onRemoveTime = onRemoveTime,
                     onDebugNotification = onDebugNotification
+                )
+            }
+            item {
+                TomorrowPreviewSection(
+                    date = today.plusDays(1),
+                    expanded = showPreview && previewAvailable,
+                    preview = preview,
+                    available = previewAvailable,
+                    lastNotificationTime = lastNotificationTime,
+                    currentTime = clock,
+                    onToggle = {
+                        clock = ZonedDateTime.now()
+                        if (isPreviewAvailable(clock.toLocalDateTime(), lastNotificationTime)) {
+                            if (!showPreview) preview = TomorrowPreview.Loading
+                            showPreview = !showPreview
+                        }
+                    },
+                    onRetry = { previewRetry++ },
+                    onOpenEvent = { date, event ->
+                        clock = ZonedDateTime.now()
+                        if (date == clock.toLocalDate().plusDays(1) &&
+                            isPreviewAvailable(clock.toLocalDateTime(), lastNotificationTime)
+                        ) {
+                            uriHandler.openUri(EventPicker.urlFor(date, event))
+                        }
+                    }
                 )
             }
             if (items.isEmpty()) {
@@ -344,6 +440,7 @@ private fun EventRow(
     year: Int,
     text: String,
     sentAt: Long? = null,
+    title: String = "Today in $year",
     onClick: () -> Unit
 ) {
     Column(
@@ -354,7 +451,7 @@ private fun EventRow(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            "Today in $year",
+            title,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.titleMedium
@@ -367,6 +464,121 @@ private fun EventRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall
             )
+        }
+    }
+}
+
+@Composable
+private fun TomorrowPreviewSection(
+    date: LocalDate,
+    expanded: Boolean,
+    preview: TomorrowPreview,
+    available: Boolean,
+    lastNotificationTime: LocalTime?,
+    currentTime: ZonedDateTime,
+    onToggle: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenEvent: (LocalDate, WikiEvent) -> Unit
+) {
+    val context = LocalContext.current
+    val expandedDescription = stringResource(
+        if (expanded) R.string.settings_expanded else R.string.settings_collapsed
+    )
+    val availabilityLabel = if (lastNotificationTime == null) {
+        stringResource(R.string.tomorrow_preview_needs_notification)
+    } else {
+        val unlockDate = currentTime.toLocalDate().atTime(lastNotificationTime)
+            .atZone(currentTime.zone)
+        val formattedTime = DateFormat.getTimeFormat(context).format(Date.from(unlockDate.toInstant()))
+        stringResource(R.string.tomorrow_preview_available_after, formattedTime)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .then(
+                        if (available) {
+                            Modifier
+                                .semantics { stateDescription = expandedDescription }
+                                .clickable(role = Role.Button, onClick = onToggle)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.tomorrow_preview_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        if (available) {
+                            date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                        } else {
+                            availabilityLabel
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                if (available) {
+                    Text(
+                        stringResource(if (expanded) R.string.hide else R.string.reveal),
+                        modifier = Modifier.padding(start = 8.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+            if (expanded && available) {
+                when (preview) {
+                    TomorrowPreview.Loading, TomorrowPreview.Stale, TomorrowPreview.Locked ->
+                        Text(
+                            stringResource(R.string.tomorrow_preview_loading),
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    TomorrowPreview.Empty, TomorrowPreview.Unavailable,
+                    TomorrowPreview.SelectedEventUnavailable -> {
+                        val message = when (preview) {
+                            TomorrowPreview.Empty -> R.string.tomorrow_preview_empty
+                            TomorrowPreview.SelectedEventUnavailable -> R.string.tomorrow_preview_missing
+                            else -> R.string.tomorrow_preview_unavailable
+                        }
+                        Text(
+                            stringResource(message),
+                            modifier = Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextButton(onClick = onRetry) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                    is TomorrowPreview.Available -> {
+                        if (preview.date == date) {
+                            EventRow(
+                                year = preview.event.year,
+                                text = preview.event.text,
+                                title = stringResource(R.string.tomorrow_in, preview.event.year)
+                            ) {
+                                onOpenEvent(preview.date, preview.event)
+                            }
+                        } else {
+                            Text(stringResource(R.string.tomorrow_preview_loading))
+                        }
+                    }
+                }
+            }
         }
     }
 }

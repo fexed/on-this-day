@@ -8,6 +8,7 @@ to configure how many notifications are sent each day.
 - **Data:** Wikimedia feed `https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/{MM}/{DD}` (fetched live, no API cache).
 - **Tap target:** the event's Wikipedia article, or the date page (e.g. `December_9`) if the event has no linked article.
 - **Main screen:** the live total of API events for the current local date, followed by previously sent notifications (stored with DataStore, newest 200). The count refreshes on open and when the date changes, and shows unavailable if it cannot be fetched. Use **All events** to browse the current day's events, newest year first. Tapping an event or history item opens its page.
+- **Tomorrow's preview:** reveal one event from tomorrow's feed after the last configured notification time. The preview stays locked if no notification times are set. The same preview is kept for the local day; it does not reserve or affect any notification.
 - **Appearance:** follows the device's light or dark theme setting.
 - **Stack:** Kotlin, Jetpack Compose, WorkManager, DataStore. Min SDK 26.
 
