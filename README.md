@@ -1,2 +1,18 @@
-# on-this-day
-Android app: daily 'on this day in history' notifications from Wikipedia
+# On This Day
+
+Android app that, three times a day (09:00, 14:00, 19:00), posts a notification
+titled **"Today in {year}"** with a short description of a historical event that
+happened on today's date.
+
+- **Data:** Wikimedia feed `https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/{MM}/{DD}` (fetched live, no API cache).
+- **Tap target:** the event's Wikipedia article, or the date page (e.g. `December_9`) if the event has no linked article.
+- **Main screen:** list of previously sent notifications (stored with DataStore, newest 200); empty on first run. Tapping an item opens the same page.
+- **Stack:** Kotlin, Jetpack Compose, WorkManager, DataStore. Min SDK 26.
+
+## Build
+
+No Gradle wrapper is committed; use Gradle 8.9 with JDK 17 and the Android SDK (API 34):
+
+    gradle testDebugUnitTest assembleDebug
+
+CI (`.github/workflows/build.yml`) does this and uploads the debug APK.
