@@ -46,6 +46,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -206,6 +208,7 @@ fun MainScreen(
     val previewStore = remember(context) { PreviewSelectionStore(context.applicationContext) }
     var events by remember { mutableStateOf<DailyEvents>(DailyEvents.Loading) }
     var showEvents by remember { mutableStateOf(false) }
+    var showRandomArticles by remember { mutableStateOf(false) }
     val lastNotificationTime = notificationTimes.maxOrNull()
     var clock by remember { mutableStateOf(ZonedDateTime.now()) }
     val today = clock.toLocalDate()
@@ -279,7 +282,7 @@ fun MainScreen(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-            contentPadding = PaddingValues(bottom = 88.dp)
+            contentPadding = PaddingValues(bottom = 144.dp)
         ) {
             item {
                 val countLabel = when (val state = events) {
@@ -421,20 +424,32 @@ fun MainScreen(
                 }
             }
         }
-        FloatingActionButton(
-            onClick = { showEvents = true },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                stringResource(R.string.all_events),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+            SmallFloatingActionButton(
+                onClick = { showRandomArticles = true },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) {
+                Text(stringResource(R.string.random_articles), Modifier.padding(horizontal = 12.dp))
+            }
+            FloatingActionButton(
+                onClick = { showEvents = true },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ) {
+                Text(
+                    stringResource(R.string.all_events),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
         }
     }
     if (showEvents) {
@@ -448,6 +463,64 @@ fun MainScreen(
             }
         )
     }
+    if (showRandomArticles) {
+        RandomArticlesDialog(
+            onDismiss = { showRandomArticles = false },
+            onOpenArticle = { url ->
+                showRandomArticles = false
+                uriHandler.openUri(url)
+            }
+        )
+    }
+}
+
+@Composable
+private fun RandomArticlesDialog(onDismiss: () -> Unit, onOpenArticle: (String) -> Unit) {
+    var refresh by remember { mutableStateOf(0) }
+    var state by remember { mutableStateOf<RandomArticlesState>(RandomArticlesState.Loading) }
+    LaunchedEffect(Unit) {
+        randomArticleStates(snapshotFlow { refresh }, RandomArticles::fetch).collect {
+            if (it is RandomArticlesState.Unavailable) {
+                Log.w("RandomArticles", "Random article request failed", it.cause)
+            }
+            state = it
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(stringResource(R.string.random_wikipedia_articles)) },
+        text = {
+            when (val current = state) {
+                RandomArticlesState.Loading -> Text(stringResource(R.string.random_articles_loading))
+                is RandomArticlesState.Unavailable -> Text(stringResource(R.string.random_articles_unavailable))
+                is RandomArticlesState.Available -> {
+                    if (current.articles.isEmpty()) {
+                        Text(stringResource(R.string.random_articles_empty))
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                            items(current.articles, key = { it.id }) { article ->
+                                ContentRow(
+                                    title = article.title,
+                                    text = article.summary,
+                                    imageCandidates = listOf(article.url),
+                                    onClick = { onOpenArticle(article.url) }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { refresh++ }) {
+                Text(stringResource(if (state is RandomArticlesState.Unavailable) R.string.retry else R.string.refresh))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
+    )
 }
 
 @Composable
@@ -506,8 +579,6 @@ private fun EventRow(
     dailyEvents: DailyEvents? = null,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     val locale = LocalConfiguration.current.locales[0]
     val title = when (relativeEventDate(date, today)) {
         RelativeEventDate.TODAY -> stringResource(R.string.today_in, year)
@@ -519,6 +590,22 @@ private fun EventRow(
             stringResource(R.string.date_in, formattedDate, year)
         }
     }
+    ContentRow(title, text, sentAt, imageCandidates, savedImage, historyItem, dailyEvents, onClick)
+}
+
+@Composable
+private fun ContentRow(
+    title: String,
+    text: String,
+    sentAt: Long? = null,
+    imageCandidates: List<String> = emptyList(),
+    savedImage: EventImage? = null,
+    historyItem: HistoryItem? = null,
+    dailyEvents: DailyEvents? = null,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var image by remember(imageCandidates, savedImage) { mutableStateOf<EventImage?>(null) }
     var imageBytes by remember(imageCandidates, savedImage) { mutableStateOf<ByteArray?>(null) }
     var loaded by remember(imageCandidates, savedImage) { mutableStateOf(false) }
@@ -566,7 +653,7 @@ private fun EventRow(
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleMedium
                 )
-                Text(text, style = MaterialTheme.typography.bodyMedium)
+                if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium)
                 if (sentAt != null) {
                     Text(
                         JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
