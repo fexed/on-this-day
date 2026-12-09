@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
@@ -39,8 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +59,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -96,7 +100,7 @@ class MainActivity : ComponentActivity() {
         val store = HistoryStore(applicationContext)
         setContent {
             val darkTheme = isSystemInDarkTheme()
-            val colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()
+            val colorScheme = if (darkTheme) DarkColors else LightColors
             SideEffect {
                 window.statusBarColor = colorScheme.surface.toArgb()
                 window.navigationBarColor = colorScheme.surface.toArgb()
@@ -213,13 +217,18 @@ fun MainScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("On This Day", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "On This Day",
+                        modifier = Modifier.weight(1.15f),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     if (events == DailyEvents.Loading) {
-                        ShimmeringCountLabel(countLabel, Modifier.weight(1f))
+                        ShimmeringCountLabel(countLabel, Modifier.weight(0.85f))
                     } else {
                         Text(
                             countLabel,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.85f),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium
@@ -238,23 +247,38 @@ fun MainScreen(
             }
             if (items.isEmpty()) {
                 item {
-                    Text(
-                        "No notifications yet.\nThey will appear here once sent.",
-                        style = MaterialTheme.typography.bodyLarge,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(32.dp)
-                    )
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "No notifications yet.",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "They will appear here once sent.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
             } else {
                 items(items, key = { it.sentAt }) { item ->
                     EventRow(item.year, item.text, item.sentAt) { uriHandler.openUri(item.url) }
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
                 }
             }
         }
         FloatingActionButton(
             onClick = { showEvents = true },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
@@ -286,6 +310,8 @@ private fun EventsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(stringResource(R.string.all_events)) },
         text = {
             when (events) {
@@ -300,7 +326,7 @@ private fun EventsDialog(
                                 EventRow(event.year, event.text) {
                                     onOpenEvent(events.date, event)
                                 }
-                                HorizontalDivider()
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
@@ -327,12 +353,18 @@ private fun EventRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text("Today in $year", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Today in $year",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium
+        )
         Text(text, style = MaterialTheme.typography.bodyMedium)
         if (sentAt != null) {
             Text(
                 JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
                     .format(Date(sentAt)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -379,68 +411,90 @@ private fun NotificationSettings(
     val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     var expanded by remember { mutableStateOf(false) }
 
-    Column(
+    val expandedDescription = stringResource(
+        if (expanded) R.string.settings_expanded else R.string.settings_collapsed
+    )
+    Surface(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Notifications (${times.size} per day)", style = MaterialTheme.typography.titleMedium)
-            Text(if (expanded) "Hide" else "Edit", style = MaterialTheme.typography.labelLarge)
-        }
-        if (expanded) {
-            times.forEach { time ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .semantics { stateDescription = expandedDescription }
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Notifications (${times.size} per day)",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    if (expanded) "Hide" else "Edit",
+                    modifier = Modifier.padding(start = 8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            if (expanded) {
+                times.forEach { time ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, hour, minute ->
+                                        onChangeTime(time, LocalTime.of(hour, minute))
+                                    },
+                                    time.hour,
+                                    time.minute,
+                                    DateFormat.is24HourFormat(context)
+                                ).show()
+                            }
+                        ) {
+                            Text(time.format(formatter))
+                        }
+                        TextButton(onClick = { onRemoveTime(time) }) {
+                            Text("Remove")
+                        }
+                    }
+                }
+                if (times.size < Scheduler.MAX_TIMES) {
+                    Button(
                         onClick = {
+                            val initialTime = LocalTime.NOON
                             TimePickerDialog(
                                 context,
-                                { _, hour, minute -> onChangeTime(time, LocalTime.of(hour, minute)) },
-                                time.hour,
-                                time.minute,
+                                { _, hour, minute -> onAddTime(LocalTime.of(hour, minute)) },
+                                initialTime.hour,
+                                initialTime.minute,
                                 DateFormat.is24HourFormat(context)
                             ).show()
                         }
                     ) {
-                        Text(time.format(formatter))
-                    }
-                    TextButton(onClick = { onRemoveTime(time) }) {
-                        Text("Remove")
+                        Text("Add notification time")
                     }
                 }
-            }
-            if (times.size < Scheduler.MAX_TIMES) {
-                Button(
-                    onClick = {
-                        val initialTime = LocalTime.NOON
-                        TimePickerDialog(
-                            context,
-                            { _, hour, minute -> onAddTime(LocalTime.of(hour, minute)) },
-                            initialTime.hour,
-                            initialTime.minute,
-                            DateFormat.is24HourFormat(context)
-                        ).show()
+                if (BuildConfig.DEBUG) {
+                    OutlinedButton(onClick = onDebugNotification) {
+                        Text("Test notification in 1 minute")
                     }
-                ) {
-                    Text("Add notification time")
-                }
-            }
-            if (BuildConfig.DEBUG) {
-                OutlinedButton(onClick = onDebugNotification) {
-                    Text("Test notification in 1 minute")
                 }
             }
         }

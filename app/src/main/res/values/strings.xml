@@ -6,6 +6,8 @@
     <string name="all_events">All events</string>
     <string name="no_events">No events available for today.</string>
     <string name="close">Close</string>
+    <string name="settings_expanded">Expanded</string>
+    <string name="settings_collapsed">Collapsed</string>
     <plurals name="event_count">
         <item quantity="one">%d entry</item>
         <item quantity="other">%d entries</item>
