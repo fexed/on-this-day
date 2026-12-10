@@ -29,6 +29,7 @@
     <string name="history_empty_waiting">Your notification times are set. Sent events will appear here.</string>
     <string name="history_setup_action">Set up notifications</string>
     <string name="all_events">All events</string>
+    <string name="today_in_history">Today in history</string>
     <string name="random_articles">Random articles</string>
     <string name="random_wikipedia_articles">Random Wikipedia articles</string>
     <string name="random_articles_loading">Loading random articles…</string>
@@ -64,5 +65,9 @@
     <plurals name="event_count">
         <item quantity="one">%d entry</item>
         <item quantity="other">%d entries</item>
+    </plurals>
+    <plurals name="today_history_event_count">
+        <item quantity="one">Today in history: %d event</item>
+        <item quantity="other">Today in history: %d events</item>
     </plurals>
 </resources>

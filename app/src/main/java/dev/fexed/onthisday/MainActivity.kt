@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -746,9 +747,22 @@ private fun EventsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxHeight(0.9f),
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.all_events)) },
+        title = {
+            Text(
+                if (events is DailyEvents.Available) {
+                    pluralStringResource(
+                        R.plurals.today_history_event_count,
+                        events.events.size,
+                        events.events.size
+                    )
+                } else {
+                    stringResource(R.string.today_in_history)
+                }
+            )
+        },
         text = {
             when (events) {
                 DailyEvents.Loading -> Text(stringResource(R.string.event_count_loading))
@@ -757,7 +771,7 @@ private fun EventsDialog(
                     if (events.events.isEmpty()) {
                         Text(stringResource(R.string.no_events))
                     } else {
-                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                        LazyColumn(Modifier.fillMaxHeight()) {
                             items(events.events) { event ->
                                 EventRow(
                                     event.year, event.text,
