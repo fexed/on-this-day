@@ -437,7 +437,10 @@ fun MainScreen(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             ) {
-                Text(stringResource(R.string.random_articles), Modifier.padding(horizontal = 12.dp))
+                Icon(
+                    painter = painterResource(R.drawable.ic_shuffle),
+                    contentDescription = stringResource(R.string.random_articles)
+                )
             }
             FloatingActionButton(
                 onClick = { showEvents = true },
@@ -445,9 +448,9 @@ fun MainScreen(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
-                Text(
-                    stringResource(R.string.all_events),
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                Icon(
+                    painter = painterResource(R.drawable.ic_event_list),
+                    contentDescription = stringResource(R.string.all_events)
                 )
             }
         }
@@ -642,43 +645,48 @@ private fun ContentRow(
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(
+        Column(
             Modifier.fillMaxWidth().clickable(onClick = onClick),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    title,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium)
-                if (sentAt != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
-                            .format(Date(sentAt)),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
+                        title,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+                val data = imageBytes
+                if (data != null && !failed) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(data).size(192).build(),
+                        contentDescription = stringResource(R.string.event_image_description),
+                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.open_image)
+                            ) { if (loaded) showImage = true },
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { loaded = true },
+                        onError = {
+                            Log.w("EventRow", "Image decode failed", it.result.throwable)
+                            failed = true
+                        }
                     )
                 }
             }
-            val data = imageBytes
-            if (data != null && !failed) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(data).size(192).build(),
-                    contentDescription = stringResource(R.string.event_image_description),
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.open_image)
-                        ) { if (loaded) showImage = true },
-                    contentScale = ContentScale.Fit,
-                    onSuccess = { loaded = true },
-                    onError = {
-                        Log.w("EventRow", "Image decode failed", it.result.throwable)
-                        failed = true
-                    }
+            if (sentAt != null) {
+                Text(
+                    JavaDateFormat.getDateTimeInstance(JavaDateFormat.MEDIUM, JavaDateFormat.SHORT)
+                        .format(Date(sentAt)),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
         }
@@ -687,7 +695,7 @@ private fun ContentRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { uriHandler.openUri(credit.fileUrl) }, modifier = Modifier.weight(1f)) {
                     Text(
-                        stringResource(R.string.image_creator, ImageMetadata.title(credit).orEmpty(), credit.creator),
+                        stringResource(R.string.image_creator_cropped, ImageMetadata.title(credit).orEmpty(), credit.creator),
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
