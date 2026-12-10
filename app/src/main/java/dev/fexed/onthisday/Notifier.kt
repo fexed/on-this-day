@@ -18,7 +18,7 @@ internal fun notificationImage(item: HistoryItem, bitmapAvailable: Boolean): Eve
     item.image?.takeIf { bitmapAvailable && ImageMetadata.valid(it) }
 
 object Notifier {
-    private const val CHANNEL_ID = "on_this_day"
+    internal const val CHANNEL_ID = "on_this_day"
 
     fun send(context: Context, item: HistoryItem, bitmap: Bitmap? = null) {
         if (Build.VERSION.SDK_INT >= 33 &&

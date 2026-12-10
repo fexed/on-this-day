@@ -2,13 +2,17 @@ package dev.fexed.onthisday
 
 import android.Manifest
 import android.app.TimePickerDialog
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.text.format.DateFormat
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -44,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SmallFloatingActionButton
@@ -57,6 +63,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -100,22 +109,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 
+private sealed interface SettingsLoadState {
+    data object Loading : SettingsLoadState
+    data object Failed : SettingsLoadState
+    data class Ready(val settings: AppSettings) : SettingsLoadState
+}
+
 class MainActivity : ComponentActivity() {
     private val permissionRequest =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshNotificationStatus() }
     private lateinit var settingsStore: NotificationSettingsStore
+    private var notificationsEnabled by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settingsStore = NotificationSettingsStore(applicationContext)
-        if (Build.VERSION.SDK_INT >= 33) {
-            permissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         lifecycleScope.launch {
-            Scheduler.schedule(applicationContext, settingsStore.times.first())
+            try {
+                Scheduler.schedule(applicationContext, settingsStore.times.first())
+            } catch (e: IOException) {
+                Log.e("Onboarding", "Unable to load notification schedule", e)
+            }
         }
         val store = HistoryStore(applicationContext)
         setContent {
@@ -131,17 +150,62 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = colorScheme) {
                 Surface(Modifier.fillMaxSize()) {
-                    val items by store.items.collectAsState(initial = emptyList())
-                    val times by settingsStore.times.collectAsState(initial = null)
-                    val loadedTimes = times
-                    if (loadedTimes == null) {
+                    val items by store.items.collectAsState(initial = null)
+                    var tutorialReadAttempt by remember { mutableStateOf(0) }
+                    val settingsFlow = remember(tutorialReadAttempt) {
+                        settingsStore.settings.map<AppSettings, SettingsLoadState> { SettingsLoadState.Ready(it) }.catch { e ->
+                            if (e !is IOException) throw e
+                            Log.e("Onboarding", "Unable to load settings", e)
+                            emit(SettingsLoadState.Failed)
+                        }
+                    }
+                    val settingsState by settingsFlow.collectAsState(initial = SettingsLoadState.Loading)
+                    var replayTutorial by rememberSaveable { mutableStateOf(false) }
+                    var savingTutorial by remember { mutableStateOf(false) }
+                    var tutorialSaveError by remember { mutableStateOf(false) }
+                    val scope = rememberCoroutineScope()
+                    val loadedSettings = (settingsState as? SettingsLoadState.Ready)?.settings
+                    if (settingsState == SettingsLoadState.Failed) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(stringResource(R.string.tutorial_load_error))
+                            TextButton(onClick = { tutorialReadAttempt++ }) { Text(stringResource(R.string.retry)) }
+                        }
+                    } else if (loadedSettings == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
                     } else {
+                        val loadedTimes = loadedSettings.times
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        LaunchedEffect(lifecycleOwner) {
+                            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                                snapshotFlow { settingsState }.collect { current ->
+                                    if ((current as? SettingsLoadState.Ready)?.settings?.tutorialPermissionPending == true) {
+                                        try {
+                                            settingsStore.consumeTutorialPermissionRequest()
+                                            requestNotificationPermissionIfNeeded()
+                                        } catch (e: IOException) {
+                                            Log.e("Onboarding", "Unable to save permission state", e)
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                R.string.tutorial_save_error,
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         MainScreen(
                             items = items,
                             notificationTimes = loadedTimes,
+                            notificationsEnabled = notificationsEnabled,
+                            onOpenNotificationSystemSettings = ::openNotificationSystemSettings,
+                            onShowTutorial = { replayTutorial = true },
                             onAddTime = { selectedTime ->
                                 if (selectedTime in loadedTimes) {
                                     showDuplicateTimeMessage()
@@ -170,9 +234,76 @@ class MainActivity : ComponentActivity() {
                                 ).show()
                             }
                         )
+                        if (shouldShowTutorial(loadedSettings.tutorialVersion, replayTutorial)) {
+                            Tutorial(
+                                saving = savingTutorial,
+                                saveError = tutorialSaveError,
+                                onFinish = {
+                                    if (replayTutorial) {
+                                        replayTutorial = false
+                                    } else if (!savingTutorial) {
+                                        savingTutorial = true
+                                        tutorialSaveError = false
+                                        scope.launch {
+                                            try {
+                                                settingsStore.completeTutorial()
+                                            } catch (e: IOException) {
+                                                Log.e("Onboarding", "Unable to save tutorial state", e)
+                                                tutorialSaveError = true
+                                            } finally {
+                                                savingTutorial = false
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshNotificationStatus()
+    }
+
+    private fun refreshNotificationStatus() {
+        val manager = NotificationManagerCompat.from(this)
+        val channel = manager.getNotificationChannel(Notifier.CHANNEL_ID)
+        notificationsEnabled = manager.areNotificationsEnabled() &&
+            (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 && shouldRequestNotificationPermission(
+                Build.VERSION.SDK_INT,
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED,
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            )
+        ) {
+            permissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun openNotificationSystemSettings() {
+        val manager = NotificationManagerCompat.from(this)
+        val channel = manager.getNotificationChannel(Notifier.CHANNEL_ID)
+        val intent = if (manager.areNotificationsEnabled() &&
+            channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, Notifier.CHANNEL_ID)
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        }.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w("Onboarding", "Unable to open notification settings", e)
+            Toast.makeText(this, R.string.notification_settings_error, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -195,8 +326,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainScreen(
-    items: List<HistoryItem>,
+    items: List<HistoryItem>?,
     notificationTimes: List<LocalTime>,
+    notificationsEnabled: Boolean,
+    onOpenNotificationSystemSettings: () -> Unit,
+    onShowTutorial: () -> Unit,
     onAddTime: (LocalTime) -> Unit,
     onChangeTime: (LocalTime, LocalTime) -> Unit,
     onRemoveTime: (LocalTime) -> Unit,
@@ -209,6 +343,9 @@ fun MainScreen(
     var events by remember { mutableStateOf<DailyEvents>(DailyEvents.Loading) }
     var showEvents by remember { mutableStateOf(false) }
     var showRandomArticles by remember { mutableStateOf(false) }
+    var settingsExpanded by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val lastNotificationTime = notificationTimes.maxOrNull()
     var clock by remember { mutableStateOf(ZonedDateTime.now()) }
     val today = clock.toLocalDate()
@@ -282,6 +419,7 @@ fun MainScreen(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            state = listState,
             contentPadding = PaddingValues(bottom = 144.dp)
         ) {
             item {
@@ -349,17 +487,44 @@ fun MainScreen(
                             textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        IconButton(
+                            onClick = onShowTutorial,
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_help),
+                                contentDescription = stringResource(R.string.tutorial_help)
+                            )
+                        }
                     }
                 }
             }
             item {
                 NotificationSettings(
                     times = notificationTimes,
+                    expanded = settingsExpanded,
+                    onExpandedChange = { settingsExpanded = it },
                     onAddTime = onAddTime,
                     onChangeTime = onChangeTime,
                     onRemoveTime = onRemoveTime,
                     onDebugNotification = onDebugNotification
                 )
+            }
+            if (!notificationsEnabled) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.notifications_disabled),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextButton(onClick = onOpenNotificationSystemSettings) {
+                            Text(stringResource(R.string.notification_system_settings))
+                        }
+                    }
+                }
             }
             item {
                 TomorrowPreviewSection(
@@ -387,7 +552,13 @@ fun MainScreen(
                     }
                 )
             }
-            if (items.isEmpty()) {
+            if (items == null) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else if (items.isEmpty()) {
                 item {
                     Column(
                         modifier = Modifier
@@ -396,14 +567,27 @@ fun MainScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            "No notifications yet.",
+                            stringResource(R.string.history_empty_title),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            "They will appear here once sent.",
+                            stringResource(
+                                when (emptyHistoryMessage(notificationTimes.size)) {
+                                    EmptyHistoryMessage.SET_UP -> R.string.history_empty_setup
+                                    EmptyHistoryMessage.WAITING -> R.string.history_empty_waiting
+                                }
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        if (notificationTimes.isEmpty()) {
+                            TextButton(onClick = {
+                                settingsExpanded = true
+                                scope.launch { listState.animateScrollToItem(1) }
+                            }) {
+                                Text(stringResource(R.string.history_setup_action))
+                            }
+                        }
                     }
                 }
             } else {
@@ -859,6 +1043,8 @@ private fun ShimmeringCountLabel(label: String, modifier: Modifier = Modifier) {
 @Composable
 private fun NotificationSettings(
     times: List<LocalTime>,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onAddTime: (LocalTime) -> Unit,
     onChangeTime: (LocalTime, LocalTime) -> Unit,
     onRemoveTime: (LocalTime) -> Unit,
@@ -866,7 +1052,6 @@ private fun NotificationSettings(
 ) {
     val context = LocalContext.current
     val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-    var expanded by remember { mutableStateOf(false) }
 
     val expandedDescription = stringResource(
         if (expanded) R.string.settings_expanded else R.string.settings_collapsed
@@ -887,7 +1072,7 @@ private fun NotificationSettings(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .semantics { stateDescription = expandedDescription }
-                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .clickable(role = Role.Button) { onExpandedChange(!expanded) }
                     .padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
