@@ -18,6 +18,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -345,6 +351,13 @@ fun MainScreen(
     var showRandomArticles by remember { mutableStateOf(false) }
     var settingsExpanded by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val atListEnd by remember(listState) {
+        derivedStateOf {
+            listState.layoutInfo.viewportSize.height > 0 &&
+                listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward
+        }
+    }
+    val showActionLabels = items != null && atListEnd
     val scope = rememberCoroutineScope()
     val lastNotificationTime = notificationTimes.maxOrNull()
     var clock by remember { mutableStateOf(ZonedDateTime.now()) }
@@ -621,10 +634,7 @@ fun MainScreen(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_shuffle),
-                    contentDescription = stringResource(R.string.random_articles)
-                )
+                ActionButtonContent(R.drawable.ic_shuffle, R.string.random_articles, showActionLabels)
             }
             FloatingActionButton(
                 onClick = { showEvents = true },
@@ -632,10 +642,7 @@ fun MainScreen(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_event_list),
-                    contentDescription = stringResource(R.string.all_events)
-                )
+                ActionButtonContent(R.drawable.ic_event_list, R.string.all_events, showActionLabels)
             }
         }
     }
@@ -658,6 +665,26 @@ fun MainScreen(
                 uriHandler.openUri(url)
             }
         )
+    }
+}
+
+@Composable
+private fun ActionButtonContent(icon: Int, label: Int, expanded: Boolean) {
+    Row(
+        modifier = Modifier.padding(horizontal = if (expanded) 12.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = if (expanded) null else stringResource(label)
+        )
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut()
+        ) {
+            Text(stringResource(label), modifier = Modifier.padding(start = 8.dp))
+        }
     }
 }
 
