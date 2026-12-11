@@ -19,12 +19,26 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: 8.11.1
       - run: gradle --no-daemon assembleDebug
       - name: Publish pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk on-this-day-v0.1.0.apk
-          gh release create "v0.1.0" --target main --prerelease --generate-notes \
-            "on-this-day-v0.1.0.apk"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+            test -n "$version"
+            tag="v$version"
+          fi
+          if result=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
+            echo "Release $tag already exists; leaving it unchanged."
+          elif [[ "$result" == *"HTTP 404"* ]]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "on-this-day-$tag.apk"
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --generate-notes \
+              "on-this-day-$tag.apk"
+          else
+            echo "$result" >&2
+            exit 1
+          fi

@@ -17,7 +17,7 @@ to configure how many notifications are sent each day.
 
 ## Build
 
-No Gradle wrapper is committed; use Gradle 8.9 with JDK 17 and the Android SDK (API 34):
+No Gradle wrapper is committed; use Gradle 8.11.1 with JDK 17 and the Android SDK (API 36):
 
     gradle testDebugUnitTest assembleDebug
 

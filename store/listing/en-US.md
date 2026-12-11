@@ -25,7 +25,7 @@ Content comes from Wikipedia and Wikimedia Commons. An internet connection is re
 
 On This Day is an independent app and is not affiliated with or endorsed by the Wikimedia Foundation.
 
-## Release notes (max 500) – version 0.1.0
+## Release notes (max 500) – version 0.1.1
 First release! Receive a historical event from today's date in your notifications, browse all events of the day, preview tomorrow, and discover random Wikipedia articles.
 
 ## Metadata

@@ -14,7 +14,7 @@
 - [ ] Create an upload keystore (keep it out of git) and add a `release` signingConfig, supplied via env vars/secrets
 - [ ] Build an Android App Bundle: `gradle bundleRelease`
 - [ ] Release currently uses `isMinifyEnabled = false`; consider enabling R8 + shrinkResources
-- [ ] `targetSdk` is 34; Play requires the latest target level for new apps (35 as of Aug 2025) – bump `compileSdk`/`targetSdk` and test
+- [ ] Test the app targeting API 36 on Android 16 devices, including edge-to-edge and large-screen behavior
 - [ ] Launcher icon is currently `ic_notification` (monochrome); add an adaptive launcher icon (`mipmap-anydpi-v26`) using the 512 icon art
 - [ ] Bump `versionCode` for each upload
 - [ ] `release.yml` only builds a debug APK; add a signed AAB step
