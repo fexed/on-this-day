@@ -33,6 +33,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,10 +49,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -84,6 +89,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -92,6 +98,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -352,7 +359,7 @@ fun MainScreen(
     var showRandomArticles by remember { mutableStateOf(false) }
     var showHistoryMap by rememberSaveable { mutableStateOf(false) }
     var eventsRetry by remember { mutableStateOf(0) }
-    var settingsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val atListEnd by remember(listState) {
         derivedStateOf {
@@ -361,7 +368,6 @@ fun MainScreen(
         }
     }
     val showActionLabels = items != null && atListEnd
-    val scope = rememberCoroutineScope()
     val lastNotificationTime = notificationTimes.maxOrNull()
     var clock by remember { mutableStateOf(ZonedDateTime.now()) }
     val today = clock.toLocalDate()
@@ -449,21 +455,78 @@ fun MainScreen(
                             state.events.size
                         )
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1.15f)) {
-                        Text(
-                            "On This Day",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                Column {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        val title = stringResource(R.string.app_name)
+                        val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold)
+                        val titleWidth = rememberTextMeasurer().measure(title, style = titleStyle).size.width
+                        val actionWidth = with(LocalDensity.current) { 48.dp.roundToPx() }
+                        val useOverflow = titleWidth + 3 * actionWidth > constraints.maxWidth
+                        var menuExpanded by remember { mutableStateOf(false) }
+                        LaunchedEffect(useOverflow) {
+                            if (!useOverflow) menuExpanded = false
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, modifier = Modifier.weight(1f), style = titleStyle)
+                            if (useOverflow) {
+                                Box {
+                                    IconButton(onClick = { menuExpanded = true }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_more_vert),
+                                            contentDescription = stringResource(R.string.more_actions)
+                                        )
+                                    }
+                                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.history_map_open)) },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.ic_map), contentDescription = null)
+                                            },
+                                            onClick = { menuExpanded = false; showHistoryMap = true }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.notification_schedule_settings)) },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.ic_settings), contentDescription = null)
+                                            },
+                                            onClick = { menuExpanded = false; showNotificationSettings = true }
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(onClick = { showHistoryMap = true }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_map),
+                                        contentDescription = stringResource(R.string.history_map_open)
+                                    )
+                                }
+                                IconButton(onClick = { showNotificationSettings = true }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_settings),
+                                        contentDescription = stringResource(R.string.notification_schedule_settings)
+                                    )
+                                }
+                            }
+                            IconButton(onClick = onShowTutorial) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_help),
+                                    contentDescription = stringResource(R.string.tutorial_help)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
                             modifier = Modifier
+                                .weight(1f)
                                 .clickable(role = Role.Button) {
                                     uriHandler.openUri(EventPicker.datePageUrl(LocalDate.now()))
                                 }
@@ -483,56 +546,20 @@ fun MainScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                    }
-                    Column(Modifier.weight(0.85f)) {
-                        if (events == DailyEvents.Loading) {
-                            ShimmeringCountLabel(countLabel, Modifier.fillMaxWidth())
-                        } else {
-                            Text(
-                                countLabel,
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.End,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Text(
-                            stringResource(R.string.made_by_fexed),
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        IconButton(
-                            onClick = onShowTutorial,
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_help),
-                                contentDescription = stringResource(R.string.tutorial_help)
-                            )
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            if (events == DailyEvents.Loading) {
+                                ShimmeringCountLabel(countLabel)
+                            } else {
+                                Text(
+                                    countLabel,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.End,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
                         }
                     }
                 }
-            }
-            item {
-                OutlinedButton(
-                    onClick = { showHistoryMap = true },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-                ) {
-                    Text(stringResource(R.string.history_map_open))
-                }
-            }
-            item {
-                NotificationSettings(
-                    times = notificationTimes,
-                    expanded = settingsExpanded,
-                    onExpandedChange = { settingsExpanded = it },
-                    onAddTime = onAddTime,
-                    onChangeTime = onChangeTime,
-                    onRemoveTime = onRemoveTime,
-                    onDebugNotification = onDebugNotification
-                )
             }
             if (!notificationsEnabled) {
                 item {
@@ -606,8 +633,7 @@ fun MainScreen(
                         )
                         if (notificationTimes.isEmpty()) {
                             TextButton(onClick = {
-                                settingsExpanded = true
-                                scope.launch { listState.animateScrollToItem(2) }
+                                showNotificationSettings = true
                             }) {
                                 Text(stringResource(R.string.history_setup_action))
                             }
@@ -630,6 +656,15 @@ fun MainScreen(
                         color = MaterialTheme.colorScheme.outlineVariant
                     )
                 }
+            }
+            item(key = "home_byline") {
+                Text(
+                    stringResource(R.string.made_by_fexed),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
         Column(
@@ -656,6 +691,16 @@ fun MainScreen(
                 ActionButtonContent(R.drawable.ic_event_list, R.string.all_events, showActionLabels)
             }
         }
+    }
+    if (showNotificationSettings) {
+        NotificationSettingsDialog(
+            times = notificationTimes,
+            onDismiss = { showNotificationSettings = false },
+            onAddTime = onAddTime,
+            onChangeTime = onChangeTime,
+            onRemoveTime = onRemoveTime,
+            onDebugNotification = onDebugNotification
+        )
     }
     if (showHistoryMap) {
         HistoryMapDialog(
@@ -1100,10 +1145,9 @@ private fun ShimmeringCountLabel(label: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun NotificationSettings(
+private fun NotificationSettingsDialog(
     times: List<LocalTime>,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
     onAddTime: (LocalTime) -> Unit,
     onChangeTime: (LocalTime, LocalTime) -> Unit,
     onRemoveTime: (LocalTime) -> Unit,
@@ -1112,43 +1156,15 @@ private fun NotificationSettings(
     val context = LocalContext.current
     val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
-    val expandedDescription = stringResource(
-        if (expanded) R.string.settings_expanded else R.string.settings_collapsed
-    )
-    Surface(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .semantics { stateDescription = expandedDescription }
-                    .clickable(role = Role.Button) { onExpandedChange(!expanded) }
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.notification_schedule_settings)) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    "Notifications (${times.size} per day)",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    if (expanded) "Hide" else "Edit",
-                    modifier = Modifier.padding(start = 8.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-            if (expanded) {
+                Text(pluralStringResource(R.plurals.notification_summary, times.size, times.size))
                 times.forEach { time ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1198,6 +1214,9 @@ private fun NotificationSettings(
                     }
                 }
             }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
-    }
+    )
 }

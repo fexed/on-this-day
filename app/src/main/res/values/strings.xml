@@ -1,11 +1,12 @@
 <resources>
     <string name="app_name">On This Day</string>
-    <string name="history_map_open">Explore history map</string>
-    <string name="history_map_title">History map</string>
+    <string name="history_map_open">History map</string>
+    <string name="history_map_title">Map</string>
     <string name="history_map_close">Close</string>
-    <string name="history_map_today">Today</string>
-    <string name="history_map_history">History</string>
-    <string name="history_map_explanation">Pins show approximate locations of related articles, not necessarily where events happened.</string>
+    <string name="history_map_today">On this day</string>
+    <string name="history_map_history">Notifications history</string>
+    <string name="history_map_today_explanation">Showing today’s events. Pins mark approximate locations of related articles, not necessarily where events happened.</string>
+    <string name="history_map_history_explanation">Showing notification history. Pins mark approximate locations of related articles, not necessarily where events happened.</string>
     <string name="history_map_attribution">© OpenStreetMap contributors</string>
     <string name="history_map_tile_error">The map could not be loaded. Check your connection.</string>
     <string name="history_map_feed_error">Today’s events are unavailable.</string>
@@ -25,11 +26,13 @@
     <string name="event_count_unavailable">Entries unavailable</string>
     <string name="made_by_fexed">Made by Fexed</string>
     <string name="tutorial_help">Show app tutorial</string>
+    <string name="more_actions">More actions</string>
+    <string name="notification_schedule_settings">Notification schedule settings</string>
     <string name="tutorial_progress">%1$d of %2$d</string>
     <string name="tutorial_welcome_title">History throughout your day</string>
-    <string name="tutorial_welcome_description">Discover an event from today’s date in your notifications. Three times are set by default; open Notifications to change or remove them. Notifications require permission.</string>
+    <string name="tutorial_welcome_description">Discover an event from today’s date in your notifications. Three times are set by default; use the settings gear to change or remove them. Notifications require permission.</string>
     <string name="tutorial_discover_title">Explore more</string>
-    <string name="tutorial_discover_description">Use the list button to browse today’s events, or shuffle to discover random Wikipedia articles. Tap an entry to read the article.</string>
+    <string name="tutorial_discover_description">Use the map button to explore related locations, the list button to browse today’s events, or shuffle to discover random Wikipedia articles. Tap an entry to read the article. On smaller screens, the map and settings are in More actions.</string>
     <string name="tutorial_images_title">See the details</string>
     <string name="tutorial_images_description">Some entries include an image. Tap a thumbnail to view, zoom and pan it; image credits and licenses are shown separately.</string>
     <string name="tutorial_tomorrow_title">A glimpse of tomorrow</string>
@@ -84,6 +87,10 @@
     <plurals name="event_count">
         <item quantity="one">%d entry</item>
         <item quantity="other">%d entries</item>
+    </plurals>
+    <plurals name="notification_summary">
+        <item quantity="one">Notifications · %d per day</item>
+        <item quantity="other">Notifications · %d per day</item>
     </plurals>
     <plurals name="today_history_event_count">
         <item quantity="one">Today in history: %d event</item>

@@ -2,24 +2,36 @@ package dev.fexed.onthisday
 
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.RectF
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.RoundedCorner
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -38,9 +50,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -73,6 +88,20 @@ import okhttp3.OkHttpClient
 
 private const val MAP_STYLE = """{"version":8,"sources":{"osm":{"type":"raster","tiles":["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],"tileSize":256,"maxzoom":19}},"layers":[{"id":"osm","type":"raster","source":"osm"}]}"""
 
+internal fun mapCornerPaddingPx(radius: Int, minimum: Float): Float = maxOf(radius / 3f, minimum)
+
+internal fun mapVisibleHeightPx(viewTop: Int, viewHeight: Int, frameTop: Int, frameBottom: Int): Int =
+    (minOf(viewTop + viewHeight, frameBottom) - maxOf(viewTop, frameTop)).coerceAtLeast(0)
+
+private fun visibleHeight(view: View): Int {
+    val frame = Rect()
+    view.getWindowVisibleDisplayFrame(frame)
+    val location = IntArray(2)
+    view.getLocationOnScreen(location)
+    return mapVisibleHeightPx(location[1], view.height, frame.top, frame.bottom)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HistoryMapDialog(
     dailyEvents: DailyEvents,
@@ -81,10 +110,11 @@ internal fun HistoryMapDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val locale = LocalConfiguration.current.locales[0]
     val uriHandler = LocalUriHandler.current
     val resolver = remember { HistoryMapCoordinates() }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
     var mapRetry by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<CoordinateResult?>(null) }
@@ -92,6 +122,18 @@ internal fun HistoryMapDialog(
     var mapFailed by remember { mutableStateOf(false) }
     val connectivity = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     var networkUnavailable by remember { mutableStateOf(false) }
+    var visibleHeightPx by remember(hostView) { mutableIntStateOf(visibleHeight(hostView)) }
+    DisposableEffect(hostView) {
+        val observer = hostView.viewTreeObserver
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            val height = visibleHeight(hostView)
+            if (height > 0) visibleHeightPx = height
+        }
+        observer.addOnGlobalLayoutListener(listener)
+        onDispose {
+            if (observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
+        }
+    }
     DisposableEffect(connectivity) {
         val handler = Handler(Looper.getMainLooper())
         val active = AtomicBoolean(true)
@@ -146,69 +188,110 @@ internal fun HistoryMapDialog(
         if (events != null) result = resolver.resolve(events)
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 40.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val fallbackHeight = LocalConfiguration.current.screenHeightDp.dp
+        val availableHeight = if (visibleHeightPx > 0) with(density) { visibleHeightPx.toDp() } else fallbackHeight
+        val dialogHeight = (availableHeight - 32.dp).coerceAtLeast(0.dp)
+        var cornerRadius by remember(view) { mutableIntStateOf(0) }
+        // A third of the radius on both axes keeps content inside a rounded corner.
+        val cornerPadding = with(density) { mapCornerPaddingPx(cornerRadius, 24.dp.toPx()).toDp() }
+        Surface(
+            Modifier.fillMaxWidth().heightIn(max = dialogHeight).fillMaxHeight().onGloballyPositioned {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    view.rootWindowInsets?.let { insets ->
+                        cornerRadius = listOf(
+                            RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT,
+                            RoundedCorner.POSITION_BOTTOM_LEFT, RoundedCorner.POSITION_BOTTOM_RIGHT
+                        ).maxOf { position -> insets.getRoundedCorner(position)?.radius ?: 0 }
+                    }
+                }
+            },
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            BoxWithConstraints(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(cornerPadding)
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.history_map_title), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.history_map_close)) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !showHistory, onClick = { showHistory = false }, label = {
-                        Text(stringResource(R.string.history_map_today))
-                    })
-                    FilterChip(selected = showHistory, onClick = { showHistory = true }, label = {
-                        Text(stringResource(R.string.history_map_history))
-                    })
-                }
-                Text(stringResource(R.string.history_map_explanation), style = MaterialTheme.typography.bodySmall)
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    key(mapRetry) {
-                        HistoryMapView(
-                            locations = result?.events.orEmpty(),
-                            onChoose = { chosen = it },
-                            onFailure = { mapFailed = true }
+                val panelMaxHeight = maxHeight * 0.35f
+                Column(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.history_map_title), style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = onDismiss) { Text(stringResource(R.string.history_map_close)) }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !showHistory, onClick = { showHistory = false }, label = {
+                                Text(stringResource(R.string.history_map_today))
+                            })
+                            FilterChip(selected = showHistory, onClick = { showHistory = true }, label = {
+                                Text(stringResource(R.string.history_map_history))
+                            })
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        key(mapRetry) {
+                            HistoryMapView(
+                                locations = result?.events.orEmpty(),
+                                onChoose = { chosen = it },
+                                onFailure = { mapFailed = true }
+                            )
+                        }
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            stringResource(
+                                if (showHistory) R.string.history_map_history_explanation
+                                else R.string.history_map_today_explanation
+                            ),
+                            style = MaterialTheme.typography.bodySmall
                         )
-                    }
-                }
-                TextButton(onClick = { uriHandler.openUri("https://www.openstreetmap.org/copyright") }) {
-                    Text(stringResource(R.string.history_map_attribution), style = MaterialTheme.typography.bodySmall)
-                }
-                if (mapFailed || networkUnavailable) {
-                    Text(stringResource(R.string.history_map_tile_error), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { mapFailed = false; mapRetry++ }) {
-                        Text(stringResource(R.string.history_map_retry))
-                    }
-                }
-                when {
-                    events == null && dailyEvents == DailyEvents.Unavailable && !showHistory -> {
-                        Text(stringResource(R.string.history_map_feed_error))
-                        TextButton(onClick = onRetryEvents) { Text(stringResource(R.string.history_map_retry)) }
-                    }
-                    events == null || result == null -> CircularProgressIndicator()
-                    result!!.failed -> {
-                        Text(stringResource(R.string.history_map_lookup_error), color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { retry++ }) { Text(stringResource(R.string.history_map_retry)) }
-                    }
-                    result!!.events.isEmpty() -> Text(stringResource(R.string.history_map_empty))
-                    else -> Text(
-                        stringResource(R.string.history_map_coverage, result!!.events.size, events.size),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                if (showHistory) Text(
-                    stringResource(R.string.history_map_history_coverage),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (result?.incomplete == true) {
-                    Text(stringResource(R.string.history_map_lookup_limit), style = MaterialTheme.typography.bodySmall)
-                }
-                if (!result?.events.isNullOrEmpty()) {
-                    TextButton(onClick = { chosen = result!!.events }) {
-                        Text(stringResource(R.string.history_map_show_events))
+                        if (mapFailed || networkUnavailable) {
+                            Text(stringResource(R.string.history_map_tile_error), color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = { mapFailed = false; mapRetry++ }) {
+                                Text(stringResource(R.string.history_map_retry))
+                            }
+                        }
+                        TextButton(onClick = { uriHandler.openUri("https://www.openstreetmap.org/copyright") }) {
+                            Text(stringResource(R.string.history_map_attribution), style = MaterialTheme.typography.bodySmall)
+                        }
+                        when {
+                            events == null && dailyEvents == DailyEvents.Unavailable && !showHistory -> {
+                                Text(stringResource(R.string.history_map_feed_error))
+                                TextButton(onClick = onRetryEvents) { Text(stringResource(R.string.history_map_retry)) }
+                            }
+                            events == null || result == null -> CircularProgressIndicator()
+                            result!!.failed -> {
+                                Text(stringResource(R.string.history_map_lookup_error), color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = { retry++ }) { Text(stringResource(R.string.history_map_retry)) }
+                            }
+                            result!!.events.isEmpty() -> Text(stringResource(R.string.history_map_empty))
+                            else -> Text(
+                                stringResource(R.string.history_map_coverage, result!!.events.size, events.size),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (showHistory) Text(
+                            stringResource(R.string.history_map_history_coverage),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (result?.incomplete == true) {
+                            Text(stringResource(R.string.history_map_lookup_limit), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!result?.events.isNullOrEmpty()) {
+                            TextButton(onClick = { chosen = result!!.events }) {
+                                Text(stringResource(R.string.history_map_show_events))
+                            }
+                        }
                     }
                 }
             }
