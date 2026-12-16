@@ -350,6 +350,8 @@ fun MainScreen(
     var events by remember { mutableStateOf<DailyEvents>(DailyEvents.Loading) }
     var showEvents by remember { mutableStateOf(false) }
     var showRandomArticles by remember { mutableStateOf(false) }
+    var showHistoryMap by rememberSaveable { mutableStateOf(false) }
+    var eventsRetry by remember { mutableStateOf(0) }
     var settingsExpanded by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val atListEnd by remember(listState) {
@@ -367,7 +369,7 @@ fun MainScreen(
     var showPreview by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<TomorrowPreview>(TomorrowPreview.Loading) }
     var previewRetry by remember { mutableStateOf(0) }
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, eventsRetry) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val dates = flow {
                 while (true) {
@@ -514,6 +516,14 @@ fun MainScreen(
                 }
             }
             item {
+                OutlinedButton(
+                    onClick = { showHistoryMap = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                ) {
+                    Text(stringResource(R.string.history_map_open))
+                }
+            }
+            item {
                 NotificationSettings(
                     times = notificationTimes,
                     expanded = settingsExpanded,
@@ -597,7 +607,7 @@ fun MainScreen(
                         if (notificationTimes.isEmpty()) {
                             TextButton(onClick = {
                                 settingsExpanded = true
-                                scope.launch { listState.animateScrollToItem(1) }
+                                scope.launch { listState.animateScrollToItem(2) }
                             }) {
                                 Text(stringResource(R.string.history_setup_action))
                             }
@@ -646,6 +656,14 @@ fun MainScreen(
                 ActionButtonContent(R.drawable.ic_event_list, R.string.all_events, showActionLabels)
             }
         }
+    }
+    if (showHistoryMap) {
+        HistoryMapDialog(
+            dailyEvents = events,
+            history = items,
+            onRetryEvents = { eventsRetry++ },
+            onDismiss = { showHistoryMap = false }
+        )
     }
     if (showEvents) {
         EventsDialog(

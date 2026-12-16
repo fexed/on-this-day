@@ -2,6 +2,7 @@ package dev.fexed.onthisday
 
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -35,6 +36,11 @@ class EventDatesTest {
         val sent = LocalDate.of(2027, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
         val earlierZone = ZoneId.of("America/Los_Angeles")
         assertEquals(LocalDate.of(2027, 1, 1), historyEventDate(item("1-1-1935-42", sent), earlierZone))
+    }
+
+    @Test fun mapDateUsesFeedDayAndHistoricalYear() {
+        assertEquals("29 Feb 1900", formattedEventDate(LocalDate.of(2024, 2, 29), 1900, Locale.UK))
+        assertEquals("31 Dec -44", formattedEventDate(LocalDate.of(2026, 12, 31), -44, Locale.UK))
     }
 
     private fun item(id: String, sentAt: Long) =

@@ -5,7 +5,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.MonthDay
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.abs
 
 internal enum class RelativeEventDate { TODAY, YESTERDAY, TOMORROW, OTHER }
@@ -36,3 +38,6 @@ internal fun historyEventDate(item: HistoryItem, zone: ZoneId): LocalDate {
         .map(monthDay::atYear)
         .minByOrNull { abs(ChronoUnit.DAYS.between(sentDate, it)) } ?: sentDate
 }
+
+internal fun formattedEventDate(date: LocalDate, year: Int, locale: Locale): String =
+    "${date.format(DateTimeFormatter.ofPattern("dd MMM", locale))} $year"
