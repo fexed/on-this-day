@@ -2,10 +2,14 @@
     <string name="app_name">On This Day</string>
     <string name="history_map_open">History map</string>
     <string name="history_map_title">Map</string>
+    <string name="show_on_map">Show on map</string>
+    <string name="image_info">Image info</string>
+    <string name="image_source">Source</string>
     <string name="history_map_close">Close</string>
     <string name="history_map_today">On this day</string>
     <string name="history_map_history">Notifications history</string>
     <string name="history_map_today_explanation">Showing today’s events. Pins mark approximate locations of related articles, not necessarily where events happened.</string>
+    <string name="history_map_article_explanation">Showing the approximate location of this random article.</string>
     <string name="history_map_history_explanation">Showing notification history. Pins mark approximate locations of related articles, not necessarily where events happened.</string>
     <string name="history_map_attribution">© OpenStreetMap contributors</string>
     <string name="history_map_tile_error">The map could not be loaded. Check your connection.</string>

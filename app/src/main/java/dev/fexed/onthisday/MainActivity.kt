@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,6 +97,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -358,6 +361,9 @@ fun MainScreen(
     var showEvents by remember { mutableStateOf(false) }
     var showRandomArticles by remember { mutableStateOf(false) }
     var showHistoryMap by rememberSaveable { mutableStateOf(false) }
+    var mapFocus by remember { mutableStateOf<RelatedLocation?>(null) }
+    var mapToday by remember { mutableStateOf(false) }
+    var mapArticle by remember { mutableStateOf<MapEvent?>(null) }
     var eventsRetry by remember { mutableStateOf(0) }
     var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -649,7 +655,8 @@ fun MainScreen(
                         imageCandidates = item.articleUrls.ifEmpty { listOf(item.url) },
                         savedImage = item.image,
                         historyItem = item,
-                        dailyEvents = events
+                        dailyEvents = events,
+                        onShowLocation = { mapFocus = it; showHistoryMap = true }
                     ) { uriHandler.openUri(item.url) }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -706,8 +713,11 @@ fun MainScreen(
         HistoryMapDialog(
             dailyEvents = events,
             history = items,
+            focus = mapFocus,
+            startOnToday = mapToday,
+            article = mapArticle,
             onRetryEvents = { eventsRetry++ },
-            onDismiss = { showHistoryMap = false }
+            onDismiss = { showHistoryMap = false; mapFocus = null; mapToday = false; mapArticle = null }
         )
     }
     if (showEvents) {
@@ -715,6 +725,7 @@ fun MainScreen(
             events = events,
             today = today,
             onDismiss = { showEvents = false },
+            onShowLocation = { mapFocus = it; mapToday = true; showHistoryMap = true },
             onOpenEvent = { date, event ->
                 showEvents = false
                 uriHandler.openUri(EventPicker.urlFor(date, event))
@@ -724,6 +735,11 @@ fun MainScreen(
     if (showRandomArticles) {
         RandomArticlesDialog(
             onDismiss = { showRandomArticles = false },
+            onShowLocation = { article, place ->
+                mapFocus = place
+                mapArticle = randomArticleMapEvent(article)
+                showHistoryMap = true
+            },
             onOpenArticle = { url ->
                 showRandomArticles = false
                 uriHandler.openUri(url)
@@ -753,7 +769,11 @@ private fun ActionButtonContent(icon: Int, label: Int, expanded: Boolean) {
 }
 
 @Composable
-private fun RandomArticlesDialog(onDismiss: () -> Unit, onOpenArticle: (String) -> Unit) {
+private fun RandomArticlesDialog(
+    onDismiss: () -> Unit,
+    onShowLocation: (RandomArticle, RelatedLocation) -> Unit,
+    onOpenArticle: (String) -> Unit
+) {
     var refresh by remember { mutableStateOf(0) }
     var state by remember { mutableStateOf<RandomArticlesState>(RandomArticlesState.Loading) }
     LaunchedEffect(Unit) {
@@ -783,6 +803,8 @@ private fun RandomArticlesDialog(onDismiss: () -> Unit, onOpenArticle: (String) 
                                     title = article.title,
                                     text = article.summary,
                                     imageCandidates = listOf(article.url),
+                                    locationEvent = randomArticleMapEvent(article),
+                                    onShowLocation = { onShowLocation(article, it) },
                                     onClick = { onOpenArticle(article.url) }
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -806,6 +828,7 @@ private fun EventsDialog(
     events: DailyEvents,
     today: LocalDate,
     onDismiss: () -> Unit,
+    onShowLocation: (RelatedLocation) -> Unit,
     onOpenEvent: (LocalDate, WikiEvent) -> Unit
 ) {
     AlertDialog(
@@ -835,12 +858,14 @@ private fun EventsDialog(
                         Text(stringResource(R.string.no_events))
                     } else {
                         LazyColumn(Modifier.fillMaxHeight()) {
-                            items(events.events) { event ->
+                            itemsIndexed(events.events) { index, event ->
                                 EventRow(
                                     event.year, event.text,
                                     date = events.date,
                                     today = today,
-                                    imageCandidates = EventPicker.imageCandidates(event)
+                                    imageCandidates = EventPicker.imageCandidates(event),
+                                    locationEvent = dailyMapEvent(events, index, event),
+                                    onShowLocation = onShowLocation
                                 ) {
                                     onOpenEvent(events.date, event)
                                 }
@@ -868,6 +893,8 @@ private fun EventRow(
     savedImage: EventImage? = null,
     historyItem: HistoryItem? = null,
     dailyEvents: DailyEvents? = null,
+    locationEvent: MapEvent? = null,
+    onShowLocation: (RelatedLocation) -> Unit = {},
     onClick: () -> Unit
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -881,7 +908,7 @@ private fun EventRow(
             stringResource(R.string.date_in, formattedDate, year)
         }
     }
-    ContentRow(title, text, sentAt, imageCandidates, savedImage, historyItem, dailyEvents, onClick)
+    ContentRow(title, text, sentAt, imageCandidates, savedImage, historyItem, dailyEvents, locationEvent, onShowLocation, onClick)
 }
 
 @Composable
@@ -893,15 +920,27 @@ private fun ContentRow(
     savedImage: EventImage? = null,
     historyItem: HistoryItem? = null,
     dailyEvents: DailyEvents? = null,
+    locationEvent: MapEvent? = null,
+    onShowLocation: (RelatedLocation) -> Unit = {},
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    var location by remember(historyItem, dailyEvents, locationEvent) { mutableStateOf<RelatedLocation?>(null) }
+    LaunchedEffect(historyItem, dailyEvents, locationEvent) {
+        val mapEvent = locationEvent ?: if (historyItem != null && dailyEvents != null) {
+            historyMapEvent(historyItem.id, historyItem, dailyEvents)
+        } else null
+        location = mapEvent?.let {
+            HistoryMapCoordinates.shared.resolve(listOf(it)).events.firstOrNull()?.location
+        }
+    }
     var image by remember(imageCandidates, savedImage) { mutableStateOf<EventImage?>(null) }
     var imageBytes by remember(imageCandidates, savedImage) { mutableStateOf<ByteArray?>(null) }
     var loaded by remember(imageCandidates, savedImage) { mutableStateOf(false) }
     var failed by remember(imageCandidates, savedImage) { mutableStateOf(false) }
     var showImage by remember(imageCandidates, savedImage) { mutableStateOf(false) }
+    var showCredit by remember(imageCandidates, savedImage) { mutableStateOf(false) }
     LaunchedEffect(imageCandidates, savedImage, historyItem, dailyEvents) {
         try {
             val verifiedSaved = savedImage?.takeIf(ImageMetadata::valid)
@@ -979,20 +1018,70 @@ private fun ContentRow(
             }
         }
         val credit = image
-        if (loaded && !failed && credit != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { uriHandler.openUri(credit.fileUrl) }, modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.image_creator_cropped, ImageMetadata.title(credit).orEmpty(), credit.creator),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+        val creditVisible = loaded && !failed && credit != null
+        if (location != null || creditVisible) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                location?.let { place ->
+                    val description = stringResource(R.string.show_on_map)
+                    Surface(
+                        onClick = { onShowLocation(place) },
+                        modifier = Modifier.semantics { contentDescription = description },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_pin),
+                            contentDescription = null,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
-                TextButton(onClick = { uriHandler.openUri(credit.licenseUrl) }) {
-                    Text(credit.license, style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.weight(1f))
+                if (creditVisible) {
+                    val description = stringResource(R.string.image_info)
+                    Surface(
+                        onClick = { showCredit = true },
+                        modifier = Modifier.semantics { contentDescription = description },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_info),
+                            contentDescription = null,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
+        }
+        if (creditVisible && credit != null) {
+            if (showCredit) {
+                AlertDialog(
+                    onDismissRequest = { showCredit = false },
+                    title = { Text(stringResource(R.string.image_info)) },
+                    text = {
+                        Text(
+                            stringResource(R.string.image_creator_cropped, ImageMetadata.title(credit).orEmpty(), credit.creator),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = { uriHandler.openUri(credit.fileUrl) }) {
+                                Text(stringResource(R.string.image_source))
+                            }
+                            TextButton(onClick = { uriHandler.openUri(credit.licenseUrl) }) { Text(credit.license) }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCredit = false }) { Text(stringResource(R.string.history_map_close)) }
+                    }
+                )
+            }
             val data = imageBytes
-            if (showImage && credit != null && data != null) {
+            if (showImage && data != null) {
                 ImagePreview(credit, data) { showImage = false }
             }
         }

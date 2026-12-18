@@ -67,6 +67,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -85,13 +86,46 @@ import java.io.IOException
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
+import java.time.LocalDate
 
 private const val MAP_STYLE = """{"version":8,"sources":{"osm":{"type":"raster","tiles":["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],"tileSize":256,"maxzoom":19}},"layers":[{"id":"osm","type":"raster","source":"osm"}]}"""
+
+private const val FOCUS_ZOOM = 9.0
 
 internal fun mapCornerPaddingPx(radius: Int, minimum: Float): Float = maxOf(radius / 3f, minimum)
 
 internal fun mapVisibleHeightPx(viewTop: Int, viewHeight: Int, frameTop: Int, frameBottom: Int): Int =
     (minOf(viewTop + viewHeight, frameBottom) - maxOf(viewTop, frameTop)).coerceAtLeast(0)
+
+internal fun historyMapEvent(key: String, item: HistoryItem, dailyEvents: DailyEvents): MapEvent {
+    val daily = dailyEvents as? DailyEvents.Available
+    val matched = daily?.events?.firstOrNull {
+        it.year == item.year && it.text == item.text &&
+            EventPicker.eventId(daily.date, it) == item.id
+    }
+    return MapEvent(
+        key, item.year, item.text, item.url,
+        (listOf(item.url) + item.articleUrls +
+            matched?.pages.orEmpty().mapNotNull { it.contentUrls?.desktop?.page })
+            .mapNotNull(ImageMetadata::articleTitle).distinct(),
+        historyEventDate(item, ZoneId.systemDefault())
+    )
+}
+
+internal fun dailyMapEvent(daily: DailyEvents.Available, index: Int, event: WikiEvent): MapEvent =
+    MapEvent(
+        index.toString(), event.year, event.text, EventPicker.urlFor(daily.date, event),
+        event.pages.mapNotNull { it.contentUrls?.desktop?.page }
+            .mapNotNull(ImageMetadata::articleTitle).distinct(),
+        daily.date
+    )
+
+internal fun randomArticleMapEvent(article: RandomArticle): MapEvent =
+    MapEvent(
+        article.id.toString(), 0, article.title, article.url,
+        listOfNotNull(ImageMetadata.articleTitle(article.url), article.title).distinct(),
+        LocalDate.now(), dated = false
+    )
 
 private fun visibleHeight(view: View): Int {
     val frame = Rect()
@@ -106,6 +140,9 @@ private fun visibleHeight(view: View): Int {
 internal fun HistoryMapDialog(
     dailyEvents: DailyEvents,
     history: List<HistoryItem>?,
+    focus: RelatedLocation? = null,
+    startOnToday: Boolean = false,
+    article: MapEvent? = null,
     onRetryEvents: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -113,8 +150,8 @@ internal fun HistoryMapDialog(
     val hostView = LocalView.current
     val locale = LocalConfiguration.current.locales[0]
     val uriHandler = LocalUriHandler.current
-    val resolver = remember { HistoryMapCoordinates() }
-    var showHistory by rememberSaveable { mutableStateOf(true) }
+    val resolver = HistoryMapCoordinates.shared
+    var showHistory by rememberSaveable {     mutableStateOf(!startOnToday) }
     var retry by remember { mutableIntStateOf(0) }
     var mapRetry by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<CoordinateResult?>(null) }
@@ -157,29 +194,12 @@ internal fun HistoryMapDialog(
             connectivity.unregisterNetworkCallback(callback)
         }
     }
-    val events = remember(showHistory, dailyEvents, history) {
-        if (showHistory) history?.mapIndexed { index, item ->
-            val daily = dailyEvents as? DailyEvents.Available
-            val matched = daily?.events?.firstOrNull {
-                it.year == item.year && it.text == item.text &&
-                    EventPicker.eventId(daily.date, it) == item.id
-            }
-            MapEvent(
-                "$index-${item.sentAt}", item.year, item.text, item.url,
-                (listOf(item.url) + item.articleUrls +
-                    matched?.pages.orEmpty().mapNotNull { it.contentUrls?.desktop?.page })
-                    .mapNotNull(ImageMetadata::articleTitle).distinct(),
-                historyEventDate(item, ZoneId.systemDefault())
-            )
+    val events = remember(showHistory, dailyEvents, history, article) {
+        if (article != null) listOf(article)
+        else if (showHistory) history?.mapIndexed { index, item ->
+            historyMapEvent("$index-${item.sentAt}", item, dailyEvents)
         } else (dailyEvents as? DailyEvents.Available)?.let { daily ->
-            daily.events.mapIndexed { index, event ->
-                MapEvent(
-                    index.toString(), event.year, event.text, EventPicker.urlFor(daily.date, event),
-                    event.pages.mapNotNull { it.contentUrls?.desktop?.page }
-                        .mapNotNull(ImageMetadata::articleTitle).distinct(),
-                    daily.date
-                )
-            }
+            daily.events.mapIndexed { index, event -> dailyMapEvent(daily, index, event) }
         }
     }
     LaunchedEffect(events, retry) {
@@ -226,7 +246,7 @@ internal fun HistoryMapDialog(
                             Text(stringResource(R.string.history_map_title), style = MaterialTheme.typography.titleLarge)
                             TextButton(onClick = onDismiss) { Text(stringResource(R.string.history_map_close)) }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (article == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !showHistory, onClick = { showHistory = false }, label = {
                                 Text(stringResource(R.string.history_map_today))
                             })
@@ -239,6 +259,7 @@ internal fun HistoryMapDialog(
                         key(mapRetry) {
                             HistoryMapView(
                                 locations = result?.events.orEmpty(),
+                                focus = focus,
                                 onChoose = { chosen = it },
                                 onFailure = { mapFailed = true }
                             )
@@ -250,7 +271,8 @@ internal fun HistoryMapDialog(
                     ) {
                         Text(
                             stringResource(
-                                if (showHistory) R.string.history_map_history_explanation
+                                if (article != null) R.string.history_map_article_explanation
+                                else if (showHistory) R.string.history_map_history_explanation
                                 else R.string.history_map_today_explanation
                             ),
                             style = MaterialTheme.typography.bodySmall
@@ -280,7 +302,7 @@ internal fun HistoryMapDialog(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        if (showHistory) Text(
+                        if (showHistory && article == null) Text(
                             stringResource(R.string.history_map_history_coverage),
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -306,16 +328,20 @@ internal fun HistoryMapDialog(
                     items(chosen, key = { it.event.key }) { located ->
                         Column(Modifier.padding(vertical = 4.dp)) {
                             Text(
-                                formattedEventDate(located.event.date, located.event.year, locale),
+                                if (located.event.dated) {
+                                    formattedEventDate(located.event.date, located.event.year, locale)
+                                } else located.event.text,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            Text(located.event.text, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.history_map_related, located.location.title),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            if (located.event.dated) {
+                                Text(located.event.text, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(R.string.history_map_related, located.location.title),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             TextButton(onClick = { uriHandler.openUri(located.event.eventUrl) }) {
                                 Text(stringResource(R.string.history_map_open_article))
                             }
@@ -333,6 +359,7 @@ internal fun HistoryMapDialog(
 @Composable
 private fun HistoryMapView(
     locations: List<LocatedEvent>,
+    focus: RelatedLocation?,
     onChoose: (List<LocatedEvent>) -> Unit,
     onFailure: () -> Unit
 ) {
@@ -347,7 +374,10 @@ private fun HistoryMapView(
             .setPrefetchZoomDelta(0)
             .attributionEnabled(false)
             .logoEnabled(false)
-        camera?.let { options.camera(it) }
+        val initial = camera ?: focus?.let {
+            CameraPosition.Builder().target(LatLng(it.latitude, it.longitude)).zoom(FOCUS_ZOOM).build()
+        }
+        initial?.let { options.camera(it) }
         MapView(context, options).apply {
             onCreate(Bundle())
             addOnDidFailLoadingMapListener { onFailure() }

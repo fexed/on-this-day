@@ -22,7 +22,8 @@ internal data class MapEvent(
     val text: String,
     val eventUrl: String,
     val titles: List<String>,
-    val date: LocalDate
+    val date: LocalDate,
+    val dated: Boolean = true
 )
 
 internal data class LocatedEvent(val event: MapEvent, val location: RelatedLocation)
@@ -131,6 +132,7 @@ internal class HistoryMapCoordinates(
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     companion object {
+        val shared by lazy { HistoryMapCoordinates() }
         private val http = WikimediaHttp(OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
